@@ -37,7 +37,7 @@ NETWORK = "OR_ASOS"  # All current sites are Oregon AOIs. See contract non-goals
 # list does not always have a usable long-term record.
 MIN_OBSERVATION_COUNT = 1000
 
-SITE_NAMES = ["site", "site_phytophthora", "site_anthracnose"]
+SITE_NAMES = ["site", "site_redringrot_2", "site_phytophthora", "site_anthracnose"]
 
 
 def haversine_km(lat1, lon1, lat2, lon2):

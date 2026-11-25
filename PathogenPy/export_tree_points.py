@@ -30,12 +30,15 @@ DATA_ROOT = PROJECT_ROOT / "data"
 OUTPUT_DIR = PROJECT_ROOT / "outputs"
 GIS_OUTPUT_DIR = OUTPUT_DIR / "gis"
 
-PATHOGEN_KEYS = ["red_ring_rot", "phytophthora", "anthracnose"]
-SITE_FOR_PATHOGEN = {
-    "red_ring_rot": "site",
-    "phytophthora": "site_phytophthora",
-    "anthracnose": "site_anthracnose",
-}
+# (tree CSV basename prefix, known-cases shapefile basename, data/<site>/).
+# Matches RUNS in run_real_site_tree_risk.py. A pathogen can have more than
+# one site grid. RedRingRot has two (see docs/notes/real_site_risk_raster.md).
+SITES = [
+    ("red_ring_rot_site", "red_ring_rot_known_cases", "site"),
+    ("red_ring_rot_site2", "red_ring_rot_site2_known_cases", "site_redringrot_2"),
+    ("phytophthora_site", "phytophthora_known_cases", "site_phytophthora"),
+    ("anthracnose_site", "anthracnose_known_cases", "site_anthracnose"),
+]
 
 # CSV column -> (dbf field name, dbf type, length, decimals). dBASE field
 # names are capped at 10 characters. See docs/notes/tree_point_export.md
@@ -89,22 +92,22 @@ def _export_one(csv_path, column_map, shp_path):
 
 def main():
     GIS_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    for pathogen_key in PATHOGEN_KEYS:
-        risk_csv = OUTPUT_DIR / f"{pathogen_key}_site_tree_risk.csv"
+    for prefix, known_cases_name, site_name in SITES:
+        risk_csv = OUTPUT_DIR / f"{prefix}_tree_risk.csv"
         if risk_csv.exists():
-            _export_one(risk_csv, RISK_COLUMN_MAP, GIS_OUTPUT_DIR / f"{pathogen_key}_site_tree_risk.shp")
+            _export_one(risk_csv, RISK_COLUMN_MAP, GIS_OUTPUT_DIR / f"{prefix}_tree_risk.shp")
         else:
             print(f"SKIP (missing): {risk_csv}")
 
-        spread_csv = OUTPUT_DIR / f"{pathogen_key}_site_tree_spread.csv"
+        spread_csv = OUTPUT_DIR / f"{prefix}_tree_spread.csv"
         if spread_csv.exists():
-            _export_one(spread_csv, SPREAD_COLUMN_MAP, GIS_OUTPUT_DIR / f"{pathogen_key}_site_tree_spread.shp")
+            _export_one(spread_csv, SPREAD_COLUMN_MAP, GIS_OUTPUT_DIR / f"{prefix}_tree_spread.shp")
         else:
             print(f"SKIP (missing): {spread_csv}")
 
-        known_cases_csv = DATA_ROOT / SITE_FOR_PATHOGEN[pathogen_key] / "known_cases.csv"
+        known_cases_csv = DATA_ROOT / site_name / "known_cases.csv"
         if known_cases_csv.exists():
-            _export_one(known_cases_csv, KNOWN_CASE_COLUMN_MAP, GIS_OUTPUT_DIR / f"{pathogen_key}_known_cases.shp")
+            _export_one(known_cases_csv, KNOWN_CASE_COLUMN_MAP, GIS_OUTPUT_DIR / f"{known_cases_name}.shp")
         else:
             print(f"SKIP (missing): {known_cases_csv}")
 

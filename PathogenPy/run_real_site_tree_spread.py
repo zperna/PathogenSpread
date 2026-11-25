@@ -31,6 +31,7 @@ OUTPUT_DIR = PROJECT_ROOT / "outputs"
 
 RUNS = [
     ("red_ring_rot", "site", "red_ring_rot_site_tree_spread"),
+    ("red_ring_rot", "site_redringrot_2", "red_ring_rot_site2_tree_spread"),
     ("phytophthora", "site_phytophthora", "phytophthora_site_tree_spread"),
     ("anthracnose", "site_anthracnose", "anthracnose_site_tree_spread"),
 ]

@@ -30,6 +30,7 @@ data/<site_name>/. The grids are not shared.
 import csv
 import json
 import math
+import sys
 from pathlib import Path
 
 import arcpy
@@ -50,12 +51,17 @@ CELL_SIZE_M = 10  # matches native gNATSGO/DEM resolution. NLCD (native 30m)
                    # It is not resampled down.
 AOI_HALF_SIZE_M = 1000  # 2 km square AOI centered on the known case(s)
 
-# feature class name in PathogenProject.gdb -> output folder under data/
-CASE_LAYERS = {
-    "RedRingRot": "site",
-    "Phytophthora": "site_phytophthora",
-    "Anthracnose": "site_anthracnose",
-}
+# (feature class in PathogenProject.gdb, output folder under data/, OBJECTIDs).
+# OBJECTIDs None = every point in the feature class. One feature class can feed
+# more than one grid when its points are too far apart for one 2 km AOI.
+# RedRingRot point 1 and points 2-4 are about 3.4 km apart, so each group
+# gets its own grid.
+CASE_LAYERS = [
+    ("RedRingRot", "site", [1]),
+    ("RedRingRot", "site_redringrot_2", [2, 3, 4]),
+    ("Phytophthora", "site_phytophthora", None),
+    ("Anthracnose", "site_anthracnose", None),
+]
 
 DRAINAGE_CLASS_CODES = {
     "Excessively drained": 1,
@@ -97,14 +103,16 @@ TWI_MIN_SLOPE_DEG = 0.1
 EXPOSURE_RADIUS_CELLS = 15
 
 
-def read_known_cases(fc_name):
+def read_known_cases(fc_name, oids=None):
     """Reads a known-case point feature class.
     Reprojects it to the target CRS (meters).
+    oids limits the read to those OBJECTIDs. None reads every point.
     """
     fc = PATHOGEN_GDB + "\\" + fc_name
     fields = ["OID@", "SHAPE@", "tree_id", "species", "stress_index", "infected"]
     records = []
-    with arcpy.da.SearchCursor(fc, fields) as cursor:
+    where = None if oids is None else f"OBJECTID IN ({', '.join(str(int(o)) for o in oids)})"
+    with arcpy.da.SearchCursor(fc, fields, where) as cursor:
         for oid, shape, tree_id, species, stress_index, infected in cursor:
             projected = shape.projectAs(TARGET_SR)
             records.append({
@@ -312,13 +320,13 @@ def export_terrain(aoi_extent, reference_dir):
     return slope_path, aspect_path, wetness_path, exposure_path
 
 
-def export_case_layer(fc_name, site_name):
+def export_case_layer(fc_name, site_name, oids=None):
     out_dir = DATA_ROOT / site_name
     reference_dir = out_dir / "gis_reference"
     out_dir.mkdir(parents=True, exist_ok=True)
     reference_dir.mkdir(parents=True, exist_ok=True)
 
-    known_cases = read_known_cases(fc_name)
+    known_cases = read_known_cases(fc_name, oids)
     aoi_extent = build_aoi_extent(known_cases)
 
     landcover_path = export_land_cover(aoi_extent, reference_dir)
@@ -423,8 +431,12 @@ def main():
     arcpy.env.overwriteOutput = True
     arcpy.CheckOutExtension("Spatial")
 
-    for fc_name, site_name in CASE_LAYERS.items():
-        export_case_layer(fc_name, site_name)
+    # Optional args limit the run to named sites, e.g. site_redringrot_2.
+    only = set(sys.argv[1:])
+    for fc_name, site_name, oids in CASE_LAYERS:
+        if only and site_name not in only:
+            continue
+        export_case_layer(fc_name, site_name, oids)
 
 
 if __name__ == "__main__":

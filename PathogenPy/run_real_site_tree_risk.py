@@ -30,6 +30,7 @@ OUTPUT_DIR = PROJECT_ROOT / "outputs"
 # RUNS in run_real_site_risk_raster.py.
 RUNS = [
     ("red_ring_rot", "site", "red_ring_rot_site_tree_risk"),
+    ("red_ring_rot", "site_redringrot_2", "red_ring_rot_site2_tree_risk"),
     ("phytophthora", "site_phytophthora", "phytophthora_site_tree_risk"),
     ("anthracnose", "site_anthracnose", "anthracnose_site_tree_risk"),
 ]

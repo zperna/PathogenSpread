@@ -99,3 +99,24 @@ Both pathogens were re-run:
 - `red_ring_rot`: now shows an irregular, non-radially-symmetric blob. Land cover and terrain modulation clearly shape the footprint, not just distance decay.
 
 This is a visualization-only fix. `spread_engine.py` and the underlying risk arrays are unchanged. No modeling-behavior verification is needed. The only check was that the two preview PNGs regenerated correctly.
+
+### Second RedRingRot grid (2026-11-24)
+Three new RedRingRot points (OBJECTID 2 to 4, observed 2026-11-24) sit about 3.4 km from the original point (OBJECTID 1). One 2 km AOI cannot cover both groups. A midpoint grid would cover neither.
+
+Rule going forward: cases that are too far apart for one AOI get their own grid. Do not widen or re-center an existing grid.
+
+Changes:
+1. `CASE_LAYERS` in `export_site_layers.py` is now a list of (feature class, site folder, OBJECTIDs). RedRingRot OID 1 stays in `data/site`. OIDs 2 to 4 go to `data/site_redringrot_2`.
+2. `export_site_layers.py` accepts site names as arguments. This limits a run to those sites.
+3. The new site is registered in `fetch_wind_rose.py`, `run_real_site_risk_raster.py`, `run_real_site_tree_risk.py`, `run_real_site_tree_spread.py`, and `import_risk_raster.py`.
+
+Verification:
+- `data/site_redringrot_2`: 200x200 grid at 10 m, 3 known cases.
+- Wind rose: station 77S, 13.1 km away, prevailing 270.8 deg, strength 0.425. The Willamette Valley bimodal-wind caveat applies.
+- Tree risk run: 2360 trees scored. Outputs use the `red_ring_rot_site2_*` basenames.
+- Existing site outputs did not change.
+- An earlier run exported all sites by mistake and overwrote `data/site`. `git checkout -- data` restored it.
+
+Open items:
+1. Done: `export_tree_points.py` now uses a `SITES` list. It writes `red_ring_rot_site2_tree_risk.shp` (2360 points), `red_ring_rot_site2_tree_spread.shp` (2363), and `red_ring_rot_site2_known_cases.shp` (3) to `outputs/gis/`. The existing shapefiles are byte-identical in git.
+2. `import_risk_raster.py` lists the site 2 basename. It has not been run. It needs ArcGIS Pro and has the aprx save caveat.
