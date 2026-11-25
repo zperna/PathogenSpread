@@ -4,8 +4,8 @@ Pure format step: it reads the CSV from run_real_site_tree_risk.py and the
 site's known_cases.csv. It does not call compute_risk.
 
 Usage (plain project .venv):
-    python export_field_check_list.py [site_folder] [risk_basename] [n]
-Default: site_redringrot_2 red_ring_rot_site2_tree_risk 10
+    python export_field_check_list.py [site_folder risk_basename [n]]
+No args: top 10 for every site in data/site_registry.json.
 
 Risk scores are relative ranks, not infection probabilities.
 Coordinates are UTM 10N meters (EPSG:32610).
@@ -17,15 +17,24 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+import site_registry
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_ROOT = PROJECT_ROOT / "data"
 OUTPUT_DIR = PROJECT_ROOT / "outputs"
 
 
 def main():
-    site = sys.argv[1] if len(sys.argv) > 1 else "site_redringrot_2"
-    basename = sys.argv[2] if len(sys.argv) > 2 else "red_ring_rot_site2_tree_risk"
-    n = int(sys.argv[3]) if len(sys.argv) > 3 else 10
+    if len(sys.argv) > 1:
+        n = int(sys.argv[3]) if len(sys.argv) > 3 else 10
+        write_list(sys.argv[1], sys.argv[2], n)
+        return
+    # No args: one list for each site in data/site_registry.json.
+    for entry in site_registry.load_sites():
+        write_list(entry["folder"], f"{entry['prefix']}_tree_risk", 10)
+
+
+def write_list(site, basename, n):
 
     trees = pd.read_csv(OUTPUT_DIR / f"{basename}.csv")
     cases = pd.read_csv(DATA_ROOT / site / "known_cases.csv")

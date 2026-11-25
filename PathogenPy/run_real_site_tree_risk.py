@@ -18,6 +18,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 
 from pathogens import PATHOGENS
+import site_registry
 from site_tree_inventory import build_host_inventory
 from spatial_inputs import load_site_grid
 from spread_engine import compute_risk
@@ -26,14 +27,8 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_ROOT = PROJECT_ROOT / "data"
 OUTPUT_DIR = PROJECT_ROOT / "outputs"
 
-# pathogen key -> (data/<site_name>/, output basename). Mirrors
-# RUNS in run_real_site_risk_raster.py.
-RUNS = [
-    ("red_ring_rot", "site", "red_ring_rot_site_tree_risk"),
-    ("red_ring_rot", "site_redringrot_2", "red_ring_rot_site2_tree_risk"),
-    ("phytophthora", "site_phytophthora", "phytophthora_site_tree_risk"),
-    ("anthracnose", "site_anthracnose", "anthracnose_site_tree_risk"),
-]
+# One run per site in data/site_registry.json.
+RUNS = [(e["pathogen"], e["folder"], f"{e['prefix']}_tree_risk") for e in site_registry.load_sites()]
 
 REPORT_COLUMNS = [
     "tree_id", "species", "dbh_in", "x", "y", "risk_score",

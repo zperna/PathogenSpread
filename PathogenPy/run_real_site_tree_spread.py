@@ -21,6 +21,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from pathogens import PATHOGENS
+import site_registry
 from site_tree_inventory import build_host_inventory
 from spatial_inputs import load_site_grid
 from spread_simulation import simulate_spread
@@ -29,12 +30,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_ROOT = PROJECT_ROOT / "data"
 OUTPUT_DIR = PROJECT_ROOT / "outputs"
 
-RUNS = [
-    ("red_ring_rot", "site", "red_ring_rot_site_tree_spread"),
-    ("red_ring_rot", "site_redringrot_2", "red_ring_rot_site2_tree_spread"),
-    ("phytophthora", "site_phytophthora", "phytophthora_site_tree_spread"),
-    ("anthracnose", "site_anthracnose", "anthracnose_site_tree_spread"),
-]
+RUNS = [(e["pathogen"], e["folder"], f"{e['prefix']}_tree_spread") for e in site_registry.load_sites()]
 
 MAX_FRAME_PANELS = 12
 CAVEAT = "Illustrative what-if, not a forecast"

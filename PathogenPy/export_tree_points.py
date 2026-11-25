@@ -23,6 +23,7 @@ from pathlib import Path
 
 import pandas as pd
 
+import site_registry
 from shapefile_writer import write_point_shapefile
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -30,15 +31,8 @@ DATA_ROOT = PROJECT_ROOT / "data"
 OUTPUT_DIR = PROJECT_ROOT / "outputs"
 GIS_OUTPUT_DIR = OUTPUT_DIR / "gis"
 
-# (tree CSV basename prefix, known-cases shapefile basename, data/<site>/).
-# Matches RUNS in run_real_site_tree_risk.py. A pathogen can have more than
-# one site grid. RedRingRot has two (see docs/notes/real_site_risk_raster.md).
-SITES = [
-    ("red_ring_rot_site", "red_ring_rot_known_cases", "site"),
-    ("red_ring_rot_site2", "red_ring_rot_site2_known_cases", "site_redringrot_2"),
-    ("phytophthora_site", "phytophthora_known_cases", "site_phytophthora"),
-    ("anthracnose_site", "anthracnose_known_cases", "site_anthracnose"),
-]
+# One entry per site in data/site_registry.json.
+SITES = [(e["prefix"], e["known_cases_name"], e["folder"]) for e in site_registry.load_sites()]
 
 # CSV column -> (dbf field name, dbf type, length, decimals). dBASE field
 # names are capped at 10 characters. See docs/notes/tree_point_export.md

@@ -12,16 +12,21 @@ has produced the outputs/*.npy files:
 """
 
 import json
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import arcpy
 import numpy as np
+
+import site_registry
 
 OUTPUTS_DIR = Path(__file__).resolve().parent.parent.parent / "outputs"
 TARGET_SR = arcpy.SpatialReference(32610)  # must match export_site_layers.py
 
 # output basenames written by run_real_site_risk_raster.py
-OUTPUT_BASENAMES = ["red_ring_rot_site_risk", "red_ring_rot_site2_risk", "phytophthora_site_risk", "anthracnose_site_risk"]
+OUTPUT_BASENAMES = [f"{e['prefix']}_risk" for e in site_registry.load_sites()]
 
 
 def import_one(output_basename):

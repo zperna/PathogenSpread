@@ -15,6 +15,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from pathogens import PATHOGENS
+import site_registry
 from spatial_inputs import load_known_cases, load_site_grid
 from spread_engine import compute_risk_raster
 
@@ -23,12 +24,7 @@ DATA_ROOT = PROJECT_ROOT / "data"
 OUTPUT_DIR = PROJECT_ROOT / "outputs"
 
 # Each row: pathogen key in pathogens.PATHOGENS, data/<site_name>/, output basename.
-RUNS = [
-    ("red_ring_rot", "site", "red_ring_rot_site_risk"),
-    ("red_ring_rot", "site_redringrot_2", "red_ring_rot_site2_risk"),
-    ("phytophthora", "site_phytophthora", "phytophthora_site_risk"),
-    ("anthracnose", "site_anthracnose", "anthracnose_site_risk"),
-]
+RUNS = [(e["pathogen"], e["folder"], f"{e['prefix']}_risk") for e in site_registry.load_sites()]
 
 
 def run_one(pathogen_key, site_name, output_basename):

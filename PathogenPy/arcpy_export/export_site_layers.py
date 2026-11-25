@@ -33,8 +33,13 @@ import math
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 import arcpy
 import numpy as np
+
+import case_clustering
+import site_registry
 
 PROJECT_DIR = Path(r"c:\Users\zakpe\Documents\GIS\Pathogen\PathogenProject")
 PATHOGEN_GDB = str(PROJECT_DIR / "PathogenProject.gdb")
@@ -49,19 +54,16 @@ WGS84_SR = arcpy.SpatialReference(4326)  # for the AOI centroid lat/lon fed to f
 CELL_SIZE_M = 10  # matches native gNATSGO/DEM resolution. NLCD (native 30m)
                    # is upsampled to this grid by nearest-neighbor.
                    # It is not resampled down.
-AOI_HALF_SIZE_M = 1000  # 2 km square AOI centered on the known case(s)
+# AOI size now comes from case_clustering (2 km minimum, grows with the
+# cluster). See docs/feature_contracts/auto_case_clustering.md.
 
-# (feature class in PathogenProject.gdb, output folder under data/, OBJECTIDs).
-# OBJECTIDs None = every point in the feature class. One feature class can feed
-# more than one grid when its points are too far apart for one 2 km AOI.
-# RedRingRot point 1 and points 2-4 are about 3.4 km apart, so each group
-# gets its own grid.
-CASE_LAYERS = [
-    ("RedRingRot", "site", [1]),
-    ("RedRingRot", "site_redringrot_2", [2, 3, 4]),
-    ("Phytophthora", "site_phytophthora", None),
-    ("Anthracnose", "site_anthracnose", None),
-]
+# feature class in PathogenProject.gdb -> pathogen key in pathogens.py.
+# Site folders come from data/site_registry.json, not from this file.
+LAYER_PATHOGENS = {
+    "RedRingRot": "red_ring_rot",
+    "Phytophthora": "phytophthora",
+    "Anthracnose": "anthracnose",
+}
 
 DRAINAGE_CLASS_CODES = {
     "Excessively drained": 1,
@@ -103,19 +105,19 @@ TWI_MIN_SLOPE_DEG = 0.1
 EXPOSURE_RADIUS_CELLS = 15
 
 
-def read_known_cases(fc_name, oids=None):
-    """Reads a known-case point feature class.
+def read_known_cases(fc_name):
+    """Reads every point of a known-case feature class.
     Reprojects it to the target CRS (meters).
-    oids limits the read to those OBJECTIDs. None reads every point.
+    Each record carries its OBJECTID under "oid".
     """
     fc = PATHOGEN_GDB + "\\" + fc_name
     fields = ["OID@", "SHAPE@", "tree_id", "species", "stress_index", "infected"]
     records = []
-    where = None if oids is None else f"OBJECTID IN ({', '.join(str(int(o)) for o in oids)})"
-    with arcpy.da.SearchCursor(fc, fields, where) as cursor:
+    with arcpy.da.SearchCursor(fc, fields) as cursor:
         for oid, shape, tree_id, species, stress_index, infected in cursor:
             projected = shape.projectAs(TARGET_SR)
             records.append({
+                "oid": oid,
                 "tree_id": tree_id if tree_id is not None else f"SITE{oid:03d}",
                 "x": projected.centroid.X,
                 "y": projected.centroid.Y,
@@ -128,18 +130,18 @@ def read_known_cases(fc_name, oids=None):
     return records
 
 
-def build_aoi_extent(known_cases):
-    xs = [r["x"] for r in known_cases]
-    ys = [r["y"] for r in known_cases]
-    cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+def build_aoi_extent(cluster):
+    """Square AOI centered on the cluster. Side from case_clustering."""
+    cx, cy = cluster["center_x"], cluster["center_y"]
+    half = cluster["grid_side_m"] / 2
     # Attach spatial_reference here. Do not rely only on
     # arcpy.env.outputCoordinateSystem, which is set later. Without it, ArcGIS
     # may read these meter coordinates in the wrong CRS. The result depends on
     # the order of environment settings. ArcGIS can then silently process the
     # entire input raster instead of clipping to the AOI.
     return arcpy.Extent(
-        cx - AOI_HALF_SIZE_M, cy - AOI_HALF_SIZE_M,
-        cx + AOI_HALF_SIZE_M, cy + AOI_HALF_SIZE_M,
+        cx - half, cy - half,
+        cx + half, cy + half,
         spatial_reference=TARGET_SR,
     )
 
@@ -320,14 +322,13 @@ def export_terrain(aoi_extent, reference_dir):
     return slope_path, aspect_path, wetness_path, exposure_path
 
 
-def export_case_layer(fc_name, site_name, oids=None):
+def export_case_layer(fc_name, site_name, known_cases, cluster):
     out_dir = DATA_ROOT / site_name
     reference_dir = out_dir / "gis_reference"
     out_dir.mkdir(parents=True, exist_ok=True)
     reference_dir.mkdir(parents=True, exist_ok=True)
 
-    known_cases = read_known_cases(fc_name, oids)
-    aoi_extent = build_aoi_extent(known_cases)
+    aoi_extent = build_aoi_extent(cluster)
 
     landcover_path = export_land_cover(aoi_extent, reference_dir)
     soil_paths = export_soil_surfaces(aoi_extent, reference_dir)
@@ -418,7 +419,7 @@ def export_case_layer(fc_name, site_name, oids=None):
         json.dump(grid_meta, f, indent=2)
 
     with open(out_dir / "known_cases.csv", "w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=["tree_id", "x", "y", "species", "stress_index", "infected"])
+        writer = csv.DictWriter(f, fieldnames=["tree_id", "x", "y", "species", "stress_index", "infected"], extrasaction="ignore")
         writer.writeheader()
         writer.writerows(known_cases)
 
@@ -428,15 +429,51 @@ def export_case_layer(fc_name, site_name, oids=None):
 
 
 def main():
+    """Clusters each layer's points, then exports one grid per new or changed
+    cluster and updates data/site_registry.json.
+
+    Usage: export_site_layers.py [--plan] [--all] [site_folder ...]
+      --plan  print the plan. Export nothing. Write nothing.
+      --all   also re-export unchanged sites.
+      names   limit the run to these site folders.
+    """
+    args = sys.argv[1:]
+    plan_only = "--plan" in args
+    export_all = "--all" in args
+    only = {a for a in args if not a.startswith("--")}
+
+    entries = site_registry.load_sites()
+    work = []
+    for layer, pathogen in LAYER_PATHOGENS.items():
+        records = read_known_cases(layer)
+        clusters = case_clustering.cluster_points((r["oid"], r["x"], r["y"]) for r in records)
+        plan, _other = site_registry.match_clusters(layer, pathogen, clusters, entries)
+        seen = {oid for c, _e, _s in plan for oid in c["oids"]}
+        for entry in entries:
+            if entry["layer"] == layer and not set(entry["oids"]) <= seen:
+                print(f"[{layer}] WARNING: {entry['folder']} lists OIDs no longer in the layer: "
+                      f"{sorted(set(entry['oids']) - seen)}")
+        by_oid = {r["oid"]: r for r in records}
+        for cluster, entry, status in plan:
+            print(f"[{layer}] {entry['folder']}: {status}, {len(cluster['oids'])} case(s), "
+                  f"grid {cluster['grid_side_m']:.0f} m")
+            work.append((cluster, entry, status, [by_oid[o] for o in cluster["oids"]]))
+
+    if plan_only:
+        return
+
     arcpy.env.overwriteOutput = True
     arcpy.CheckOutExtension("Spatial")
 
-    # Optional args limit the run to named sites, e.g. site_redringrot_2.
-    only = set(sys.argv[1:])
-    for fc_name, site_name, oids in CASE_LAYERS:
-        if only and site_name not in only:
+    by_folder = {e["folder"]: e for e in entries}
+    for cluster, entry, status, cases in work:
+        by_folder[entry["folder"]] = entry
+        if only and entry["folder"] not in only:
             continue
-        export_case_layer(fc_name, site_name, oids)
+        if status == "unchanged" and not export_all and not only:
+            continue
+        export_case_layer(entry["layer"], entry["folder"], cases, cluster)
+    site_registry.save_sites(list(by_folder.values()))
 
 
 if __name__ == "__main__":

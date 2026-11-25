@@ -1,0 +1,49 @@
+[
+  {
+    "folder": "site",
+    "layer": "RedRingRot",
+    "pathogen": "red_ring_rot",
+    "prefix": "red_ring_rot_site",
+    "known_cases_name": "red_ring_rot_known_cases",
+    "oids": [
+      1
+    ],
+    "grid_side_m": 2000.0
+  },
+  {
+    "folder": "site_redringrot_2",
+    "layer": "RedRingRot",
+    "pathogen": "red_ring_rot",
+    "prefix": "red_ring_rot_site2",
+    "known_cases_name": "red_ring_rot_site2_known_cases",
+    "oids": [
+      2,
+      3,
+      4
+    ],
+    "grid_side_m": 2000.0
+  },
+  {
+    "folder": "site_phytophthora",
+    "layer": "Phytophthora",
+    "pathogen": "phytophthora",
+    "prefix": "phytophthora_site",
+    "known_cases_name": "phytophthora_known_cases",
+    "oids": [
+      1
+    ],
+    "grid_side_m": 2000.0
+  },
+  {
+    "folder": "site_anthracnose",
+    "layer": "Anthracnose",
+    "pathogen": "anthracnose",
+    "prefix": "anthracnose_site",
+    "known_cases_name": "anthracnose_known_cases",
+    "oids": [
+      1,
+      2
+    ],
+    "grid_side_m": 2000.0
+  }
+]
