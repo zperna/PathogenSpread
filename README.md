@@ -43,6 +43,13 @@ These features use the engine:
   trajectory, not a forecast.
 - **Tree point export.** This writes the per-tree results and known cases
   as point shapefiles. You can use them directly in ArcGIS Pro.
+- **Interactive web map (`webmap/`).** A static Leaflet app runs the same
+  spread math in the browser (`webmap/engine.js`). Users can switch between
+  all of Eugene (45,570 host trees at 30 m) and the three 2 km detail sites
+  (10 m), click trees to infect them, add session-only field trees, and adjust
+  dispersal and wind parameters live.
+  Live site (once GitHub Pages is enabled):
+  <https://zperna.github.io/PathogenSpread/>
 
 Configured pathogens:
 - `red_ring_rot`, `phytophthora`, and `anthracnose`. Each has a real Oregon
@@ -89,9 +96,16 @@ PathogenPy/              Engine + runnable scripts (plain .venv, no arcpy)
 
 data/                    Flat, CRS-free exported site data (tracked in git)
   site/, site_phytophthora/, site_anthracnose/
-                           Per-pathogen site grids, known cases, grid_meta.json,
-                           wind_rose.json, gis_reference/ GeoTIFFs
+                           Per-pathogen 2 km (10 m) site grids, known cases,
+                           grid_meta.json, wind_rose.json, gis_reference/
+  site_eugene/             Eugene-wide 30 m grids (USGS 3DEP, NLCD 2016, SSURGO)
   POS_Trees_Master/        City of Eugene POS tree layer (point shapefile)
+
+webmap/                  Static Leaflet web map (deployed via GitHub Pages)
+  index.html, styles.css, app.js, engine.js, crs.js, raster.js
+  site_data.json           3 detail sites (10 m) + pathogen configs
+  site_eugene.json         All 45,570 Eugene host trees + 30 m grids
+  export_web_data.py, export_eugene_web_data.py, test_engine_parity.mjs
 
 outputs/                 Risk rasters, GeoTIFFs, per-tree CSVs, preview PNGs
   gis/                     Point shapefiles from export_tree_points.py
@@ -167,14 +181,22 @@ their CSVs. Then add the `outputs/gis/` shapefiles to
 `PathogenProject.aprx`. Symbolize risk layers by `RISK_SCORE`. Symbolize
 spread layers by `INF_STEP`.
 
+**Interactive web map** (local preview, no build step):
+```
+python3 -m http.server 8765 --bind 127.0.0.1 --directory webmap
+```
+Then open `http://127.0.0.1:8765/`. Pushes to `main` deploy `webmap/` to
+GitHub Pages via `.github/workflows/pages.yml` after running the JS parity
+tests.
+
 **Tests:**
 ```
 pytest tests/
 ```
 
-The current tests cover only the grove scenario and `spatial_inputs.py`.
-These modules have no tests yet: the per-tree inventory, the spread
-simulation, and the shapefile and CRS modules.
+The test suite covers the grove scenario, spatial inputs, CRS transform,
+shapefile I/O, species crosswalk, spread simulation, exported web data, and
+the JavaScript engine port (`tests/test_js_engine.py`, via Node or macOS `jsc`).
 
 ## Contract-first artifact chain
 

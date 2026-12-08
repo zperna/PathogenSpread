@@ -13,7 +13,7 @@ This is an illustrative what-if tool. It is not a forecast. Every view must show
 2. **Engine port (done).** `webmap/engine.js` ports `compute_risk` and `simulate_spread` as a dependency-free ES module.
 3. **Parity test (done).** A JavaScript parity script compares `webmap/engine.js` with `webmap/python_reference.json` (runs under macOS `jsc` or Node, and via `pytest`).
 4. **Map UI (done).** Leaflet web app in `webmap/` with site and pathogen pickers, click-to-infect, session-only user-added trees, parameter sliders, raster overlays, risk and spread views, and epidemic curve.
-5. **Hosting.** GitHub Pages serving `webmap/` (Leaflet chosen 2026-12-07).
+5. **Hosting (done).** GitHub Pages via `.github/workflows/pages.yml`, deploying only the static browser assets from `webmap/` after running `node webmap/test_engine_parity.mjs`.
 
 ## Scope of phase 1
 1. `webmap/export_web_data.py`. It runs in the plain `.venv`. It needs no arcpy.
@@ -78,8 +78,13 @@ This is an illustrative what-if tool. It is not a forecast. Every view must show
 3. Default counts shown in the UI match the Python reference (`site`: +5, `site_anthracnose`: +27, `site_phytophthora`: 0).
 4. Clicking a tree to infect, adding a session-only tree, switching sites/pathogens, and moving parameter sliders update the map and epidemic curve live.
 
+## Scope of phase 5 (GitHub Pages hosting)
+1. `.github/workflows/pages.yml` deploys only the static runtime assets (`index.html`, `styles.css`, `app.js`, `engine.js`, `crs.js`, `raster.js`, `site_data.json`, `site_eugene.json`) plus `.nojekyll` to GitHub Pages at `https://zperna.github.io/PathogenSpread/`.
+2. The workflow runs `node webmap/test_engine_parity.mjs` on Node 20 before uploading the Pages artifact, gating deploys on all JS parity, CRS, raster, and Eugene-wide checks.
+3. `README.md` documents both the GitHub Pages URL and local `python3 -m http.server` preview.
+
 ## Open questions
-1. GitHub Pages deployment path (root redirect vs `/webmap/` URL, phase 5).
+None. All five phases are implemented; enable GitHub Pages with Source = **GitHub Actions** in repository settings after pushing `main`.
 
 ## User-added trees (decided 2026-12-07)
 1. Users can add trees they find in the field. They click the map and set species and DBH.
