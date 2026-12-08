@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <title>PathogenSpread — Interactive What-If Map</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="btn-toggle-sidebar" class="sidebar-toggle-btn" type="button">Controls</button>
+        <span class="brand">PathogenSpread</span>
+        <span class="brand-sub">Interactive Tree Spread Explorer</span>
+        <span id="caveat-banner" class="caveat-pill">Illustrative what-if, not a forecast</span>
+      </div>
+      <div class="topbar-right">
+        <span id="site-meta-badge">Loading site data…</span>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside id="sidebar" class="sidebar">
+        <!-- Site & Pathogen -->
+        <section class="section">
+          <div class="section-header">
+            <h2 class="section-title">Scenario</h2>
+            <span id="mode-pill" class="pill pill-accent">airborne</span>
+          </div>
+          <div class="field">
+            <label for="select-site">Site</label>
+            <select id="select-site"></select>
+          </div>
+          <div class="field">
+            <label for="select-pathogen">Pathogen</label>
+            <select id="select-pathogen"></select>
+          </div>
+          <div class="field">
+            <label>Display View</label>
+            <div class="segmented" role="group" aria-label="Display View">
+              <button type="button" id="btn-view-spread" class="active" data-view="spread">Spread (Generations)</button>
+              <button type="button" id="btn-view-risk" data-view="risk">Risk (Single-Step)</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Generation Scrubber (Spread View) -->
+        <section id="section-scrubber" class="section">
+          <div class="section-header">
+            <h2 class="section-title">Spread Generation</h2>
+            <span id="gen-status-label" class="field-value">Gen 0 / 0</span>
+          </div>
+          <div class="scrubber-row">
+            <button id="btn-play" class="btn btn-primary btn-sm" type="button">Play</button>
+            <input id="slider-gen" type="range" min="0" max="1" step="1" value="1" />
+          </div>
+          <p id="gen-detail-text" class="helper-text"></p>
+        </section>
+
+        <!-- Map Interaction & Sources -->
+        <section class="section">
+          <div class="section-header">
+            <h2 class="section-title">Map Click Mode &amp; Sources</h2>
+            <span id="source-count-pill" class="pill">0 sources</span>
+          </div>
+          <div class="segmented" role="group" aria-label="Map click mode">
+            <button type="button" id="btn-mode-inspect" class="active" data-mode="inspect">Inspect</button>
+            <button type="button" id="btn-mode-infect" data-mode="infect">Infect</button>
+            <button type="button" id="btn-mode-add" data-mode="add">Add Tree</button>
+          </div>
+          <div class="field-row">
+            <label class="checkbox-row">
+              <input id="chk-known-cases" type="checkbox" checked />
+              <span>Include site known cases</span>
+            </label>
+            <button id="btn-reset-sources" class="btn btn-sm" type="button">Reset</button>
+          </div>
+
+          <!-- Session-only User-Added Trees Panel -->
+          <div id="add-tree-panel" class="add-tree-panel hidden">
+            <div class="add-tree-grid">
+              <div class="field">
+                <label for="select-add-species">Species</label>
+                <select id="select-add-species"></select>
+              </div>
+              <div class="field">
+                <label for="input-add-dbh">DBH (in)</label>
+                <input id="input-add-dbh" type="number" min="1" max="120" step="0.5" value="14" />
+              </div>
+            </div>
+            <label class="checkbox-row">
+              <input id="chk-add-infected" type="checkbox" />
+              <span>Mark newly added tree as infected source</span>
+            </label>
+            <p class="helper-text">
+              Click inside the dashed 2 km site box to add a field tree. Added trees last for this session only; a page reload clears them.
+            </p>
+            <div id="added-trees-wrap" class="hidden">
+              <div class="field-row" style="margin-bottom: 4px;">
+                <span class="helper-text"><strong id="added-tree-count">0</strong> session tree(s)</span>
+                <button id="btn-clear-added" class="btn btn-danger btn-sm" type="button">Clear added</button>
+              </div>
+              <div id="added-tree-list" class="added-tree-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Parameters -->
+        <section class="section">
+          <div class="section-header">
+            <h2 class="section-title">Parameters</h2>
+            <button id="btn-reset-params" class="btn btn-sm" type="button">Defaults</button>
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <label for="slider-threshold">Promotion threshold</label>
+              <span id="val-threshold" class="field-value">0.060</span>
+            </div>
+            <input id="slider-threshold" type="range" min="0.005" max="0.50" step="0.005" value="0.06" />
+            <p id="eab-threshold-note" class="helper-text hidden">
+              Emerald Ash Borer has no default threshold in pathogens.py; using scenario slider value.
+            </p>
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <label for="slider-max-dist">Max dispersal distance</label>
+              <span id="val-max-dist" class="field-value">150 m</span>
+            </div>
+            <input id="slider-max-dist" type="range" min="10" max="1000" step="5" value="150" />
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <label for="slider-decay">Decay rate</label>
+              <span id="val-decay" class="field-value">0.0300</span>
+            </div>
+            <input id="slider-decay" type="range" min="0.0005" max="0.25" step="0.0005" value="0.03" />
+          </div>
+
+          <div class="field-row">
+            <label class="checkbox-row">
+              <input id="chk-wind-enabled" type="checkbox" checked />
+              <span>Wind directional bias</span>
+            </label>
+            <span id="wind-mode-badge" class="pill">Applied</span>
+          </div>
+
+          <div id="wind-controls">
+            <div class="wind-meta" style="margin-bottom: 6px;">
+              <svg id="wind-compass-svg" class="wind-compass" viewBox="0 0 40 40" aria-label="Wind direction compass">
+                <circle cx="20" cy="20" r="17" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" />
+                <text x="20" y="8" text-anchor="middle" font-size="6" font-weight="700" fill="#64748b">N</text>
+                <g id="wind-arrow-group" transform="rotate(90 20 20)">
+                  <line x1="20" y1="31" x2="20" y2="11" stroke="#0f766e" stroke-width="2.2" stroke-linecap="round" />
+                  <polygon points="20,7 16.2,13.5 23.8,13.5" fill="#0f766e" />
+                </g>
+              </svg>
+              <div id="wind-station-info" class="wind-meta-text"></div>
+            </div>
+            <div class="field">
+              <div class="field-row">
+                <label for="slider-wind-dir">Prevailing wind FROM</label>
+                <span id="val-wind-dir" class="field-value">271°</span>
+              </div>
+              <input id="slider-wind-dir" type="range" min="0" max="359" step="1" value="271" />
+            </div>
+            <div class="field" style="margin-top: 6px;">
+              <div class="field-row">
+                <label for="slider-wind-strength">Directionality strength</label>
+                <span id="val-wind-strength" class="field-value">0.43</span>
+              </div>
+              <input id="slider-wind-strength" type="range" min="0" max="0.95" step="0.01" value="0.43" />
+            </div>
+          </div>
+        </section>
+
+        <!-- Basemap & Raster Overlays -->
+        <section class="section">
+          <div class="section-header">
+            <h2 class="section-title">Basemap &amp; Surface Overlay</h2>
+          </div>
+          <div class="field">
+            <label for="select-basemap">Basemap</label>
+            <select id="select-basemap">
+              <option value="esri_topo" selected>Esri World Topo (Streets &amp; Parks)</option>
+              <option value="esri_gray">Esri Light Gray Canvas</option>
+              <option value="osm">OpenStreetMap</option>
+              <option value="satellite">Esri World Imagery (Satellite)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="select-overlay">Site Grid Overlay</label>
+            <select id="select-overlay">
+              <option value="none" selected>None</option>
+              <option value="hillshade">Terrain Hillshade</option>
+              <option value="nlcd">NLCD 2016 Land Cover</option>
+              <option value="land_cover">Land Cover Suitability (scored)</option>
+              <option value="soil">Soil Moisture / Drainage (scored)</option>
+              <option value="terrain">Terrain Slope &amp; Aspect (scored)</option>
+              <option value="wetness">Topographic Wetness — TWI (scored)</option>
+              <option value="exposure">Wind Exposure — TPI (scored)</option>
+            </select>
+          </div>
+          <div id="overlay-opacity-field" class="field hidden">
+            <div class="field-row">
+              <label for="slider-opacity">Overlay opacity</label>
+              <span id="val-opacity" class="field-value">55%</span>
+            </div>
+            <input id="slider-opacity" type="range" min="0.1" max="0.95" step="0.05" value="0.55" />
+          </div>
+          <label class="checkbox-row">
+            <input id="chk-range-rings" type="checkbox" checked />
+            <span>Show dispersal cutoff rings</span>
+          </label>
+        </section>
+      </aside>
+
+      <main id="map-stage" class="map-stage">
+        <div id="map"></div>
+        <div id="floating-hint" class="floating-hint hidden"></div>
+
+        <!-- Epidemic Curve & Summary Card -->
+        <div class="curve-card">
+          <div class="curve-header">
+            <span class="curve-title">Spread Summary &amp; Epidemic Curve</span>
+            <span class="curve-caveat">What-if, not a forecast</span>
+          </div>
+          <div class="kpi-grid">
+            <div class="kpi">
+              <div id="kpi-initial" class="kpi-num">0</div>
+              <div class="kpi-label">Sources</div>
+            </div>
+            <div class="kpi">
+              <div id="kpi-new" class="kpi-num">0</div>
+              <div class="kpi-label">+Infected</div>
+            </div>
+            <div class="kpi">
+              <div id="kpi-total" class="kpi-num">0</div>
+              <div class="kpi-label">Total</div>
+            </div>
+            <div class="kpi">
+              <div id="kpi-gens" class="kpi-num">0</div>
+              <div class="kpi-label">Spread Gens</div>
+            </div>
+          </div>
+          <svg id="epidemic-svg" viewBox="0 0 320 112" aria-label="Epidemic curve"></svg>
+        </div>
+
+        <!-- Legend Card -->
+        <div id="legend-card" class="legend-card"></div>
+
+        <div id="loading-overlay" class="loading-overlay">Loading site_data.json…</div>
+      </main>
+    </div>
+  </div>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,132 @@
+"""
+Checks that webmap/site_data.json holds enough data for the browser engine
+port. A small engine here uses only that file and the five port rules in
+docs/feature_contracts/web_map.md. It must reproduce
+webmap/python_reference.json: risk within 1e-6, infected_at_step exact.
+
+Rerun webmap/export_web_data.py if the model or the data change.
+"""
+
+import base64
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+WEBMAP = Path(__file__).resolve().parents[1] / "webmap"
+RISK_TOL = 1e-6
+THRESHOLD_FLAG_TOL = 1e-9
+
+
+@pytest.fixture(scope="module")
+def site_data():
+    with open(WEBMAP / "site_data.json") as f:
+        return json.load(f)
+
+
+@pytest.fixture(scope="module")
+def reference():
+    with open(WEBMAP / "python_reference.json") as f:
+        return json.load(f)
+
+
+def env_match(config, surfaces):
+    """Rule 1: weighted mean over the surfaces this site has."""
+    total, weight_sum = None, 0.0
+    for name, weight in config["spatial_weights"].items():
+        if name not in surfaces:
+            continue
+        term = np.asarray(surfaces[name]) * weight
+        total = term if total is None else total + term
+        weight_sum += weight
+    return total / weight_sum
+
+
+def kernel(config, wind, src_x, src_y, tx, ty):
+    """Rules 3 and 4: one source against all targets."""
+    dx, dy = tx - src_x, ty - src_y
+    dist = np.sqrt(dx * dx + dy * dy)
+    rate = config["decay_rate"]
+    if config["transmission_mode"] in ("airborne", "vector"):
+        bearing = np.degrees(np.arctan2(dx, dy)) % 360
+        downwind = (wind["prevailing_direction_deg"] + 180) % 360
+        rate = rate * (1 - wind["directionality_strength"] * np.cos(np.radians(bearing - downwind)))
+    k = np.exp(-rate * dist)
+    return np.where(dist > config["max_dispersal_distance_m"], 0.0, k)
+
+
+def run_port(site, config, species):
+    trees = site["trees"]
+    tx, ty = np.array(trees["x"]), np.array(trees["y"])
+    n = len(tx)
+    susceptibility = np.array([
+        config["host_susceptibility"].get(sp, 0.0) for sp in (species[i] for i in trees["species"])
+    ])
+    stress = 1 + (config["stress_multiplier"] - 1) * np.array(trees["stress_index"])
+    static = susceptibility * env_match(config, trees["surfaces"]) * stress
+
+    def hazard(best):
+        return np.clip(best * static, 0, 1)
+
+    # Rule 2: incremental max. Each generation adds only the new sources.
+    best = np.zeros(n)
+    for sx, sy in zip(site["known_cases"]["x"], site["known_cases"]["y"]):
+        best = np.maximum(best, kernel(config, site["wind"], sx, sy, tx, ty))
+    single_step = hazard(best)
+
+    threshold = config["spread_step"]["promotion_threshold"]
+    infected_at = [None] * n
+    near_threshold = 0
+    for step in range(1, 26):
+        h = hazard(best)
+        open_ = np.array([s is None for s in infected_at])
+        near_threshold += int(np.sum(open_ & (np.abs(h - threshold) < THRESHOLD_FLAG_TOL)))
+        new = np.where(open_ & (h >= threshold))[0]
+        if len(new) == 0:
+            break
+        for i in new:
+            infected_at[i] = step
+        for i in new:
+            best = np.maximum(best, kernel(config, site["wind"], tx[i], ty[i], tx, ty))
+    return single_step, infected_at, near_threshold
+
+
+
+@pytest.mark.parametrize("site_name", ["site", "site_anthracnose", "site_phytophthora"])
+def test_port_rules_match_python_reference(site_data, reference, site_name):
+    site = site_data["sites"][site_name]
+    ref = reference["sites"][site_name]
+    config = site_data["pathogens"][ref["pathogen"]]
+
+    risk, infected_at, near_threshold = run_port(site, config, site_data["species"])
+
+    # Python gives already-infected trees risk 0. Host rows are never
+    # infected at step 0, so every host is a target here.
+    assert np.max(np.abs(risk - np.array(ref["risk_score"]))) < RISK_TOL
+    assert infected_at == ref["infected_at_step"]
+    assert near_threshold == 0, f"{near_threshold} tree(s) within {THRESHOLD_FLAG_TOL} of threshold"
+
+
+def test_reference_matches_recorded_runner_results(reference):
+    """Counts from docs/summaries/test_suite_and_review_2026_11_09.md."""
+    expected = {"site": 5, "site_anthracnose": 27, "site_phytophthora": 0}
+    for site_name, n_new in expected.items():
+        assert reference["sites"][site_name]["summary"]["n_newly_infected"] == n_new
+
+
+@pytest.mark.parametrize("site_name", ["site", "site_anthracnose", "site_phytophthora"])
+def test_float32_grids_match_tree_samples(site_data, site_name):
+    """User-added trees are sampled from the grids. Sampling the grids at
+    existing trees must give their presampled values."""
+    site = site_data["sites"][site_name]
+    grid = site["grid"]
+    res, n_rows, n_cols = grid["resolution_m"], grid["n_rows"], grid["n_cols"]
+    x, y = np.array(site["trees"]["x"]), np.array(site["trees"]["y"])
+    col = np.clip(np.floor(x / res).astype(int), 0, n_cols - 1)
+    row = np.clip(np.floor(y / res).astype(int), 0, n_rows - 1)
+    for name in site_data["grid_surfaces"]:
+        raw = base64.b64decode(site["grids"][name])
+        surface = np.frombuffer(raw, dtype="<f4").reshape(n_rows, n_cols)
+        sampled = surface[row, col].astype(float)
+        assert np.max(np.abs(sampled - np.array(site["trees"]["surfaces"][name]))) < 1e-6, name

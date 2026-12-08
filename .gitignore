@@ -16,3 +16,6 @@ PathogenPy.zip
 
 # ArcGIS schema-lock files created while a raster is open in Pro
 *.sr.lock
+
+# Raw downloaded GIS source files for Eugene-wide 30 m build (re-fetchable)
+data/site_eugene/raw/
