@@ -1,0 +1,17 @@
+{
+  "origin_x": 483000.0,
+  "origin_y": 4869300.0,
+  "resolution_m": 30,
+  "n_rows": 582,
+  "n_cols": 482,
+  "area_size_m": 17460,
+  "crs": "EPSG:32610",
+  "array_row_convention": "bottom-up (row 0 = origin_y)",
+  "centroid_lat": 44.05537066662591,
+  "centroid_lon": -123.12197327555022,
+  "sources": {
+    "dem": "USGS 3DEP Elevation ImageServer (30m)",
+    "landcover": "MRLC NLCD 2016 WCS (30m)",
+    "soil": "USDA NRCS Soil Data Access SSURGO muaggatt"
+  }
+}
