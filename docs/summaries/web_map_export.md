@@ -4,13 +4,14 @@ Contract: `docs/feature_contracts/web_map.md`. Design note: `docs/notes/web_map_
 
 ## What changed
 1. `webmap/export_web_data.py` was added. It runs in the plain `.venv` in about 4 s.
-2. It writes `webmap/site_data.json` (1.49 MB) and `webmap/python_reference.json` (0.21 MB).
+2. It writes `webmap/site_data.json` (4.05 MB, 1.7 MB gzipped) and `webmap/python_reference.json` (0.21 MB). The five scored grids are float32, so the browser can sample them for session-only user-added trees.
 3. `tests/test_web_data.py` was added. It has a small Python engine that uses only `site_data.json` and the five port rules. It compares that engine with the reference.
 4. No model code was changed.
 
 ## Verification
 - Command: `.venv/bin/python -m pytest -q`, from the project root.
-- Result: 47 passed (43 existing, 4 new).
+- Result: 50 passed (43 existing, 7 new).
+- Grid sampling at existing trees gives the presampled values within 1e-6 at all three sites, for all five surfaces.
 - Port rules from `site_data.json` alone: risk within 1e-6 and `infected_at_step` exact at all three sites. No tree is within 1e-9 of the threshold in any generation.
 
 | Site | Pathogen | Host trees | Known cases | Newly infected | Generations run |
@@ -24,5 +25,5 @@ Contract: `docs/feature_contracts/web_map.md`. Design note: `docs/notes/web_map_
 ## Remaining
 1. Port the engine to `web/engine.js`. Node is not installed on this machine.
 2. Node parity test against `python_reference.json`.
-3. Map UI, including user-added trees (see the contract's open questions).
+3. Map UI, including session-only user-added trees (see the contract).
 4. Hosting decision.

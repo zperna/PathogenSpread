@@ -38,8 +38,10 @@ OUT_DIR = PROJECT_ROOT / "webmap"
 # Surfaces sampled at every tree. The browser engine computes
 # environmental_match from these samples only.
 TREE_SURFACES = ["land_cover", "soil", "terrain", "wetness", "exposure"]
-# Scored surfaces also written as display grids.
-GRID_SURFACES = ["land_cover", "soil", "wetness", "exposure"]
+# Scored surfaces written as float32 grids. The browser samples these for
+# user-added trees and uses them for display. Existing trees use their
+# presampled values instead, for exact parity.
+GRID_SURFACES = TREE_SURFACES
 
 XY_DECIMALS = 6
 SURFACE_DECIMALS = 9
@@ -73,9 +75,9 @@ def _b64_uint8(array):
     return base64.b64encode(np.ascontiguousarray(array, dtype=np.uint8).tobytes()).decode("ascii")
 
 
-def _quantize_score(surface):
-    """0-1 score grid to uint8 (0-255). Display only."""
-    return np.clip(np.round(np.asarray(surface, dtype=float) * 255), 0, 255).astype(np.uint8)
+def _b64_float32(array):
+    """Row-major, bottom-up little-endian float32 grid as base64 text."""
+    return base64.b64encode(np.ascontiguousarray(array, dtype="<f4").tobytes()).decode("ascii")
 
 
 def hillshade(slope_degrees, aspect_degrees):
@@ -152,7 +154,7 @@ def build_site(site_name, pathogen_key, species_index):
         "hillshade": _b64_uint8(hillshade(slope, aspect)),
     }
     for name in GRID_SURFACES:
-        grids[name] = _b64_uint8(_quantize_score(environment[name]))
+        grids[name] = _b64_float32(environment[name])
 
     site_entry = {
         "name": site_name,
@@ -255,6 +257,10 @@ def main():
         "species": species,
         "tree_surfaces": TREE_SURFACES,
         "grid_surfaces": GRID_SURFACES,
+        "grid_encoding": {
+            "nlcd": "uint8", "hillshade": "uint8",
+            **{name: "float32 little-endian" for name in GRID_SURFACES},
+        },
         "nlcd_legend": {
             str(code): {"name": NLCD_NAMES.get(code, str(code)), "score": score}
             for code, score in NLCD_SCORE_MAP.items()

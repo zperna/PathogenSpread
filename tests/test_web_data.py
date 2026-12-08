@@ -7,8 +7,8 @@ webmap/python_reference.json: risk within 1e-6, infected_at_step exact.
 Rerun webmap/export_web_data.py if the model or the data change.
 """
 
+import base64
 import json
-import math
 from pathlib import Path
 
 import numpy as np
@@ -113,3 +113,20 @@ def test_reference_matches_recorded_runner_results(reference):
     expected = {"site": 5, "site_anthracnose": 27, "site_phytophthora": 0}
     for site_name, n_new in expected.items():
         assert reference["sites"][site_name]["summary"]["n_newly_infected"] == n_new
+
+
+@pytest.mark.parametrize("site_name", ["site", "site_anthracnose", "site_phytophthora"])
+def test_float32_grids_match_tree_samples(site_data, site_name):
+    """User-added trees are sampled from the grids. Sampling the grids at
+    existing trees must give their presampled values."""
+    site = site_data["sites"][site_name]
+    grid = site["grid"]
+    res, n_rows, n_cols = grid["resolution_m"], grid["n_rows"], grid["n_cols"]
+    x, y = np.array(site["trees"]["x"]), np.array(site["trees"]["y"])
+    col = np.clip(np.floor(x / res).astype(int), 0, n_cols - 1)
+    row = np.clip(np.floor(y / res).astype(int), 0, n_rows - 1)
+    for name in site_data["grid_surfaces"]:
+        raw = base64.b64decode(site["grids"][name])
+        surface = np.frombuffer(raw, dtype="<f4").reshape(n_rows, n_cols)
+        sampled = surface[row, col].astype(float)
+        assert np.max(np.abs(sampled - np.array(site["trees"]["surfaces"][name]))) < 1e-6, name

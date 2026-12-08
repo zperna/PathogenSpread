@@ -13,7 +13,8 @@ Contract: `docs/feature_contracts/web_map.md`, phase 1.
 - Tree x and y are metres from the grid origin, rounded to 1e-6 m. The kernel changes by less than 1e-7 at that rounding.
 - Sampled surfaces are rounded to 1e-9.
 - Grids are row-major and bottom-up (row 0 = `origin_y`), the same as the `.npy` files. The browser must flip rows to draw them north-up.
-- Scored grids are quantized to uint8 (`round(score * 255)`). They are for display only. The engine must use the per-tree samples, not the grids.
+- The five scored grids are little-endian float32. The browser samples them for user-added trees: `col = floor(x / resolution_m)`, `row = floor(y / resolution_m)`, clipped to the grid. Existing trees use their presampled values for exact parity.
+- float32 makes `site_data.json` 4.05 MB (1.7 MB gzipped). uint8 was 1.49 MB but had score error up to 0.002. uint16 would be smaller, but float32 needs no scaling step in the browser.
 - Hillshade uses sun azimuth 315 degrees and altitude 45 degrees. NaN cells are mid grey.
 
 ## Assumptions

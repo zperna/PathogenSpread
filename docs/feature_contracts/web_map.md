@@ -19,7 +19,7 @@ This is an illustrative what-if tool. It is not a forecast. Every view must show
 1. `webmap/export_web_data.py`. It runs in the plain `.venv`. It needs no arcpy.
 2. `webmap/site_data.json`. For each of the three real sites:
    - grid metadata, wind summary, known cases,
-   - display grids as base64 uint8: NLCD codes, hillshade, and the scored `land_cover`, `soil`, `wetness`, `exposure` surfaces,
+   - grids as base64: NLCD codes and hillshade (uint8), and the five scored surfaces (float32),
    - per host tree: x and y in metres from the site origin, species index, DBH, and the five scored surfaces (`land_cover`, `soil`, `terrain`, `wetness`, `exposure`) sampled at the tree.
    - It also holds the full `PATHOGENS` config and the species list.
 3. `webmap/python_reference.json`. For each site's default pathogen: `compute_risk` output and `simulate_spread` output per tree.
@@ -39,10 +39,18 @@ This is an illustrative what-if tool. It is not a forecast. Every view must show
 1. The exporter runs in the plain `.venv` and writes both JSON files.
 2. The reference reproduces the current runner results: red ring rot 5 trees over 2 generations, anthracnose 27 trees over 6 generations, phytophthora no spread. These counts exclude initial cases.
 3. A Python check that uses only `site_data.json` and the five port rules reproduces the reference: risk within 1e-6, `infected_at_step` exact. This shows the exported data is enough for the port.
-4. All existing tests still pass.
+4. Sampling the float32 grids at each existing tree gives its presampled values within 1e-6.
+5. All existing tests still pass.
 
 ## Open questions
-1. **User-added trees (requested 2026-12-07).** Users want to add trees they find in the field. An added tree has no presampled surfaces. The browser must sample the scored grids at the tree's cell. The current grids are uint8 (error up to 0.002), and `terrain` has no grid. Before phase 4, export all five scored surfaces at full precision (float32 or uint16). Not decided: whether added trees last only for the session, are saved in the browser, or are shared with other users.
+1. Hosting target (phase 5).
+
+## User-added trees (decided 2026-12-07)
+1. Users can add trees they find in the field. They click the map and set species and DBH.
+2. Added trees last for the current session only. A page reload clears them.
+3. An added tree has no presampled surfaces. The browser samples the five scored grids at the tree's cell (nearest neighbour, the same rule as `_sample_grid_at_points`). The export writes all five scored grids as float32 for this.
+4. Existing trees keep their presampled values. This keeps exact parity for them.
+5. Keep added trees as a plain list of `{id, x, y, species, dbh_in}`. This lets a later version save them in the browser, export them as a file, or share them through a server. Those options are future work, not in scope now.
 
 ## Non-goals
 - No change to model code or model output.
