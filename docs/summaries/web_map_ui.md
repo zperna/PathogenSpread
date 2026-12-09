@@ -24,5 +24,6 @@ Contract: `docs/feature_contracts/web_map.md`. Design note: `docs/notes/web_map_
 - Live server running on `http://127.0.0.1:8765/` (`python3 -m http.server 8765 --bind 127.0.0.1 --directory webmap`).
 
 ## Remaining
-1. Quick interactive smoke test in your local browser at `http://127.0.0.1:8765/`.
-2. Phase 5: Enable GitHub Pages hosting (decide whether to serve `/webmap/` directly or add a root redirect).
+1. Quick interactive smoke test in a browser, on the live site `https://zperna.github.io/PathogenSpread/` or locally at `http://127.0.0.1:8765/`.
+
+Phase 5 (GitHub Pages hosting) is done. See `docs/summaries/web_map_hosting.md`. On 2026-12-08 the live URL returned HTTP 200.

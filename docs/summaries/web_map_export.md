@@ -29,3 +29,4 @@ Contract: `docs/feature_contracts/web_map.md`. Design note: `docs/notes/web_map_
 3. Added `site_redringrot_2` to `SITE_ORDER` and `SITE_LABELS` in `webmap/app.js`.
 4. Extended `tests/test_web_data.py` and `webmap/test_engine_parity.mjs` to cover all 4 detailed sites and the merged Eugene known cases.
 5. Verification: `.venv\Scripts\pytest.exe tests/ -v` passed (64 passed, 1 skipped because `node` is not installed locally; GitHub Actions runs `webmap/test_engine_parity.mjs`). Verified `site_redringrot_2` float32 grids are finite and centroid coordinates match the UTM formula within `1e-9` degrees.
+6. Re-check on macOS (2026-12-08): `.venv/bin/python -m pytest -q` gave 65 passed, 0 skipped. The JS parity suite ran under macOS `jsc`.
