@@ -19,5 +19,6 @@ Contract: `docs/feature_contracts/web_map.md`, phase 1.
 
 ## Assumptions
 1. Known-case species codes (`PsMe`, `PlHi`, `ChLa`) are not engine keys. The engine reads only source positions, so the export stores only id, x, and y for known cases.
-2. Default pathogen per site comes from `run_real_site_tree_spread.RUNS`.
+2. Site list and default pathogen per site come from `run_real_site_tree_spread.RUNS` (`data/site_registry.json`).
 3. `simulate_spread` runs to stall with `n_steps=None` (cap 25), as in the runner.
+4. `webmap/export_eugene_web_data.py` merges known cases across all registered sites that share a pathogen key, deduplicating by `tree_id`. This prevents later clusters of the same pathogen (such as `site_redringrot_2`) from overwriting earlier clusters (`site`).

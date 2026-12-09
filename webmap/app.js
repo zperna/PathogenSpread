@@ -14,12 +14,19 @@ import {
 import { latLonToLocal, localToLatLon, siteBoundsLatLon } from "./crs.js";
 import { getRasterLegend, renderGridToDataUrl } from "./raster.js";
 
-const SITE_ORDER = ["site_eugene", "site_anthracnose", "site", "site_phytophthora"];
+const SITE_ORDER = [
+  "site_eugene",
+  "site_anthracnose",
+  "site",
+  "site_redringrot_2",
+  "site_phytophthora",
+];
 
 const SITE_LABELS = {
   site_eugene: "All of Eugene (45,570 trees · 30 m)",
   site_anthracnose: "Anthracnose 2 km Site (10 m detail)",
-  site: "Red Ring Rot 2 km Site (10 m detail)",
+  site: "Red Ring Rot 2 km Site 1 (10 m detail)",
+  site_redringrot_2: "Red Ring Rot 2 km Site 2 (10 m detail)",
   site_phytophthora: "Phytophthora 2 km Site (10 m detail)",
 };
 

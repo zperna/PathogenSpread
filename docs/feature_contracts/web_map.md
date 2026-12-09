@@ -25,7 +25,7 @@ This is an illustrative what-if tool. It is not a forecast. Every view must show
 3. `webmap/python_reference.json`. For each site's default pathogen: `compute_risk` output and `simulate_spread` output per tree.
 
 ## Inputs
-- `data/site`, `data/site_anthracnose`, `data/site_phytophthora`.
+- All sites registered in `data/site_registry.json` (`data/site`, `data/site_redringrot_2`, `data/site_anthracnose`, `data/site_phytophthora`), plus `data/site_eugene` for the Eugene-wide 30 m view.
 - `build_host_inventory`, `load_site_grid`, `wind_rose.json`, `pathogens.PATHOGENS`.
 
 ## Engine port rules (phase 2 must match Python)
@@ -66,7 +66,7 @@ This is an illustrative what-if tool. It is not a forecast. Every view must show
 3. `webmap/index.html`, `webmap/styles.css`, `webmap/app.js`. Static Leaflet app (`preferCanvas: true` for smooth rendering of 2,330+ trees) with:
    - Visible non-forecast caveat on every view and chart.
    - Basemap switcher (Carto Light, OpenStreetMap, Esri Satellite) and toggleable raster overlay with opacity slider.
-   - Site picker (`site`, `site_anthracnose`, `site_phytophthora`) and pathogen picker (all 4 pathogens).
+   - Site picker (`site_eugene`, `site_anthracnose`, `site`, `site_redringrot_2`, `site_phytophthora`) and pathogen picker (all 4 pathogens).
    - Risk view (single-step hazard) and Spread view (multi-generation steps with generation scrubber and play/pause).
    - Click-to-inspect and click-to-infect on any tree, plus known-case toggle and source reset.
    - Session-only user-added trees (`{id, x, y, species, dbh_in}`) placed by clicking inside the 2 km × 2 km AOI and sampled from the decoded float32 grids.
@@ -92,6 +92,11 @@ None. All five phases are implemented; enable GitHub Pages with Source = **GitHu
 3. An added tree has no presampled surfaces. The browser samples the five scored grids at the tree's cell (nearest neighbour, the same rule as `_sample_grid_at_points`). The export writes all five scored grids as float32 for this.
 4. Existing trees keep their presampled values. This keeps exact parity for them.
 5. Keep added trees as a plain list of `{id, x, y, species, dbh_in}`. This lets a later version save them in the browser, export them as a file, or share them through a server. Those options are future work, not in scope now.
+
+## Multi-site known-case merge (updated 2026-12-08)
+1. `webmap/export_web_data.py` reads `run_real_site_tree_spread.RUNS` (backed by `data/site_registry.json`), so `site_redringrot_2` is exported into `webmap/site_data.json` and `webmap/python_reference.json`.
+2. `webmap/export_eugene_web_data.py` merges known cases across all registered sites for the same pathogen (deduplicated by `tree_id`) instead of overwriting per site. On `site_eugene.json`, `red_ring_rot` now holds all 4 known cases (`SITE001` through `SITE004`).
+3. `tests/test_web_data.py` and `webmap/test_engine_parity.mjs` verify parity, float32 grid sampling, and CRS projection across all 4 detailed sites plus the 4-case Eugene merge.
 
 ## Non-goals
 - No change to model code or model output.

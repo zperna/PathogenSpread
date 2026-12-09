@@ -95,17 +95,22 @@ def main():
         sp_idx.append(species_index[engine_sp])
         dbhs.append(_parse_dbh(feat.get("diameter")))
 
-    # Collect known cases per pathogen from the three real site folders
-    known_by_pathogen = {}
+    # Collect and merge known cases per pathogen across all registered sites
+    known_by_pathogen = {key: {"id": [], "x": [], "y": []} for key in PATHOGENS}
+    seen_ids = {key: set() for key in PATHOGENS}
     for pathogen_key, site_name, _ in RUNS:
         df = load_known_cases(DATA_ROOT / site_name / "known_cases.csv")
         src = df[df["infected"]]
-        known_by_pathogen[pathogen_key] = {
-            "id": src["tree_id"].astype(str).tolist(),
-            "x": [round(float(v) - origin_x, XY_DECIMALS) for v in src["x"]],
-            "y": [round(float(v) - origin_y, XY_DECIMALS) for v in src["y"]],
-        }
-    known_by_pathogen["emerald_ash_borer"] = {"id": [], "x": [], "y": []}
+        bucket = known_by_pathogen.setdefault(pathogen_key, {"id": [], "x": [], "y": []})
+        seen = seen_ids.setdefault(pathogen_key, set())
+        for _, row in src.iterrows():
+            tid = str(row["tree_id"])
+            if tid in seen:
+                continue
+            seen.add(tid)
+            bucket["id"].append(tid)
+            bucket["x"].append(round(float(row["x"]) - origin_x, XY_DECIMALS))
+            bucket["y"].append(round(float(row["y"]) - origin_y, XY_DECIMALS))
 
     # Encode grids (uint8 for nlcd & hillshade, uint16 normalized for 5 scored surfaces)
     landcover_codes = np.load(EUGENE_DIR / "landcover.npy")

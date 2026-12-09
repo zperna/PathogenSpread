@@ -89,8 +89,10 @@ function test(name, fn) {
   tests.push({ name, fn });
 }
 
-// 1. Full Python parity across all three real sites
-for (const siteName of ["site", "site_anthracnose", "site_phytophthora"]) {
+const ALL_SITES = ["site", "site_redringrot_2", "site_anthracnose", "site_phytophthora"];
+
+// 1. Full Python parity across all four real sites
+for (const siteName of ALL_SITES) {
   test(`parity_compute_risk_and_simulate_spread[${siteName}]`, () => {
     const site = siteData.sites[siteName];
     const ref = reference.sites[siteName];
@@ -151,8 +153,8 @@ for (const siteName of ["site", "site_anthracnose", "site_phytophthora"]) {
   });
 }
 
-// 2. Decoded float32 grids match presampled tree surfaces at all three sites
-for (const siteName of ["site", "site_anthracnose", "site_phytophthora"]) {
+// 2. Decoded float32 grids match presampled tree surfaces at all four sites
+for (const siteName of ALL_SITES) {
   test(`decoded_float32_grids_match_tree_samples[${siteName}]`, () => {
     const site = siteData.sites[siteName];
     const grids = decodeSiteGrids(site, siteData.grid_surfaces);
@@ -324,7 +326,7 @@ test("port_rules_cutoff_wind_and_env_match", () => {
 });
 
 // 9. CRS UTM 10N <-> WGS84 projection matches site centroids and round-trips cleanly
-for (const siteName of ["site", "site_anthracnose", "site_phytophthora"]) {
+for (const siteName of ALL_SITES) {
   test(`crs_utm10n_matches_centroid_and_roundtrips[${siteName}]`, () => {
     const grid = siteData.sites[siteName].grid;
     const halfW = (grid.n_cols * grid.resolution_m) / 2;
@@ -409,6 +411,10 @@ test("site_eugene_decodes_runs_and_matches_direct_kernel", () => {
   const sim = simulateSpread(anthSite, cfg, siteData.species, { decodedGrids: grids });
   assert(sim.summary.n_initial_cases === 2, "expected 2 anthracnose known cases on Eugene");
   assert(sim.summary.n_newly_infected > 0, "expected anthracnose spread on Eugene");
+  assert(
+    eugeneSite.known_cases_by_pathogen.red_ring_rot.id.length === 4,
+    `expected 4 merged red_ring_rot known cases on Eugene, got ${eugeneSite.known_cases_by_pathogen.red_ring_rot.id.length}`
+  );
 
   // Spot-check spatial-index dispersal_score against direct pairwise kernel on 200 trees
   const kxs = anthSite.known_cases.x;

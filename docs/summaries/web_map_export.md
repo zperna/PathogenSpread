@@ -17,13 +17,15 @@ Contract: `docs/feature_contracts/web_map.md`. Design note: `docs/notes/web_map_
 | Site | Pathogen | Host trees | Known cases | Newly infected | Generations run |
 |---|---|---|---|---|---|
 | site | red_ring_rot | 2,147 | 1 | 5 | 2 |
+| site_redringrot_2 | red_ring_rot | 2,360 | 3 | 644 | 21 |
 | site_anthracnose | anthracnose | 2,330 | 2 | 27 | 6 |
 | site_phytophthora | phytophthora | 1,084 | 1 | 0 | 1 |
 
-"Generations run" includes the final generation that promoted nothing. The new-infection counts match `docs/summaries/test_suite_and_review_2026_11_09.md`.
+"Generations run" includes the final generation that promoted nothing.
 
-## Remaining
-1. Port the engine to `web/engine.js`. Node is not installed on this machine.
-2. Node parity test against `python_reference.json`.
-3. Map UI, including session-only user-added trees (see the contract).
-4. Hosting decision.
+## Multi-site update (2026-12-08)
+1. Fixed `webmap/export_eugene_web_data.py` to merge known cases per pathogen across all registered sites (deduplicated by `tree_id`) instead of overwriting. `webmap/site_eugene.json` (6.05 MB) now includes all 4 `red_ring_rot` known cases (`SITE001` to `SITE004`).
+2. Re-ran `webmap/export_web_data.py` to include `site_redringrot_2` in `webmap/site_data.json` (5.45 MB) and `webmap/python_reference.json` (0.31 MB).
+3. Added `site_redringrot_2` to `SITE_ORDER` and `SITE_LABELS` in `webmap/app.js`.
+4. Extended `tests/test_web_data.py` and `webmap/test_engine_parity.mjs` to cover all 4 detailed sites and the merged Eugene known cases.
+5. Verification: `.venv\Scripts\pytest.exe tests/ -v` passed (64 passed, 1 skipped because `node` is not installed locally; GitHub Actions runs `webmap/test_engine_parity.mjs`). Verified `site_redringrot_2` float32 grids are finite and centroid coordinates match the UTM formula within `1e-9` degrees.

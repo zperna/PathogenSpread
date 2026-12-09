@@ -93,7 +93,10 @@ def run_port(site, config, species):
 
 
 
-@pytest.mark.parametrize("site_name", ["site", "site_anthracnose", "site_phytophthora"])
+ALL_SITES = ["site", "site_redringrot_2", "site_anthracnose", "site_phytophthora"]
+
+
+@pytest.mark.parametrize("site_name", ALL_SITES)
 def test_port_rules_match_python_reference(site_data, reference, site_name):
     site = site_data["sites"][site_name]
     ref = reference["sites"][site_name]
@@ -109,13 +112,18 @@ def test_port_rules_match_python_reference(site_data, reference, site_name):
 
 
 def test_reference_matches_recorded_runner_results(reference):
-    """Counts from docs/summaries/test_suite_and_review_2026_11_09.md."""
-    expected = {"site": 5, "site_anthracnose": 27, "site_phytophthora": 0}
+    """Counts from docs/summaries/test_suite_and_review_2026_11_09.md and site_redringrot_2 export."""
+    expected = {
+        "site": 5,
+        "site_redringrot_2": 644,
+        "site_anthracnose": 27,
+        "site_phytophthora": 0,
+    }
     for site_name, n_new in expected.items():
         assert reference["sites"][site_name]["summary"]["n_newly_infected"] == n_new
 
 
-@pytest.mark.parametrize("site_name", ["site", "site_anthracnose", "site_phytophthora"])
+@pytest.mark.parametrize("site_name", ALL_SITES)
 def test_float32_grids_match_tree_samples(site_data, site_name):
     """User-added trees are sampled from the grids. Sampling the grids at
     existing trees must give their presampled values."""
@@ -130,3 +138,16 @@ def test_float32_grids_match_tree_samples(site_data, site_name):
         surface = np.frombuffer(raw, dtype="<f4").reshape(n_rows, n_cols)
         sampled = surface[row, col].astype(float)
         assert np.max(np.abs(sampled - np.array(site["trees"]["surfaces"][name]))) < 1e-6, name
+
+
+def test_site_eugene_merges_known_cases_across_sites():
+    """site_eugene.json must merge known cases when a pathogen has multiple registered sites."""
+    with open(WEBMAP / "site_eugene.json") as f:
+        eugene = json.load(f)
+    by_pathogen = eugene["known_cases_by_pathogen"]
+    assert by_pathogen["red_ring_rot"]["id"] == ["SITE001", "SITE002", "SITE003", "SITE004"]
+    assert len(by_pathogen["red_ring_rot"]["x"]) == 4
+    assert len(by_pathogen["red_ring_rot"]["y"]) == 4
+    assert len(by_pathogen["anthracnose"]["id"]) == 2
+    assert len(by_pathogen["phytophthora"]["id"]) == 1
+    assert by_pathogen["emerald_ash_borer"]["id"] == []
