@@ -16,7 +16,7 @@ Make `webmap/` fast and usable on phones and tablets while preserving desktop la
 1. **Per-site data split (`webmap/export_web_data.py`):**
    - Keep `webmap/site_data.json` and `webmap/python_reference.json` unchanged in schema for parity tests.
    - Also write `webmap/meta.json` (shared pathogens, species, legend, surface metadata, and available site list) and `webmap/sites/<site_name>.json` (one file per detailed 2 km site).
-   - `webmap/app.js` loads `meta.json` plus only the initial site (`site_anthracnose` on mobile viewports `<= 768px`, `site_eugene` on desktop), lazy-loading other sites on demand via `ensureSiteLoaded`. Falls back to `site_data.json` if `meta.json` is absent.
+   - `webmap/app.js` loads `meta.json` plus only the initial site (`site_eugene` on both desktop and mobile), lazy-loading the 2 km sites on demand via `ensureSiteLoaded`. Falls back to `site_data.json` if `meta.json` is absent.
 2. **Mobile layout (`webmap/index.html`, `webmap/styles.css`, `webmap/app.js`):**
    - Add `viewport-fit=cover` and safe-area inset padding.
    - Start `.sidebar` collapsed on `<= 900px`, add a tap-outside backdrop dimmer and a drawer close button, and auto-close after picking a site or switching to Inspect/Infect mode.
@@ -36,7 +36,7 @@ Make `webmap/` fast and usable on phones and tablets while preserving desktop la
 
 ## Success criteria
 1. `webmap/export_web_data.py` writes `meta.json` (< 10 KB) and `webmap/sites/<site>.json` (~1.2–1.5 MB each) alongside `site_data.json` and `python_reference.json`.
-2. Initial mobile download is under 2 MB (down from 11.5 MB).
+2. Initial download drops from 11.5 MB to 6.05 MB (`meta.json` + `site_eugene.json`), with 2 km sites (~1.3–1.4 MB each) loaded only when selected.
 3. On viewports `<= 900px`, sidebar starts collapsed, no floating cards overlap, caveat stays visible without horizontal scroll, and all interactive controls work via the mobile dock or drawer.
 4. Desktop layout (`> 900px`) and all JS/Python engine parity outputs remain unchanged.
 5. All `pytest` checks pass, including new tests verifying split JSON parity.

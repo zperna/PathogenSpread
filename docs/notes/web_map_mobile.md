@@ -7,7 +7,7 @@ Contract: `docs/feature_contracts/web_map_mobile.md`.
    - Keeps `webmap/site_data.json` and `webmap/python_reference.json` unchanged for parity tests.
    - Writes `webmap/meta.json` (3.06 KB) with shared `pathogens`, `species`, `nlcd_legend`, grid/surface metadata, and `site_files` mapping.
    - Writes one JSON file per detailed 2 km site under `webmap/sites/` (`site.json` 1.38 MB, `site_anthracnose.json` 1.39 MB, `site_phytophthora.json` 1.27 MB, `site_redringrot_2.json` 1.40 MB).
-   - `webmap/app.js` loads `meta.json` and only the initial site (`site_anthracnose` on viewports `<= 900px`, `site_eugene` on desktop), lazy-loading other sites on demand through `ensureSiteLoaded`. Falls back to `site_data.json` if `meta.json` is unavailable.
+   - `webmap/app.js` loads `meta.json` and only the initial site (`site_eugene` on both desktop and mobile), lazy-loading the 2 km sites on demand through `ensureSiteLoaded`. Falls back to `site_data.json` if `meta.json` is unavailable.
 2. **Mobile layout (`webmap/index.html`, `webmap/styles.css`, `webmap/app.js`).**
    - Added `viewport-fit=cover`, `theme-color`, and `env(safe-area-inset-*)` padding for notched phones.
    - Topbar wraps cleanly on narrow screens so the caveat pill stays readable with no horizontal overflow.
@@ -28,7 +28,7 @@ Contract: `docs/feature_contracts/web_map_mobile.md`.
 ## Verification (2026-12-12)
 - Command: `.\.venv\Scripts\python.exe webmap\export_web_data.py`
   - Wrote `webmap/meta.json` (3.06 KB) + 4 per-site files under `webmap/sites/` (1.27–1.40 MB each) + `site_data.json` (5.45 MB) + `python_reference.json` (0.31 MB).
-  - Initial mobile download dropped from 11.50 MB to 1.39 MB (-88%). Initial desktop download dropped from 11.50 MB to 6.05 MB (-47%).
+  - Initial download dropped from 11.50 MB to 6.05 MB (-47%) on both desktop and mobile (`meta.json` 3.06 KB + `site_eugene.json` 6.05 MB); 2 km sites load on demand (~1.27–1.40 MB each).
 - Command: `.\.venv\Scripts\pytest.exe tests/ -v`
   - Result: 65 passed, 1 skipped (`test_js_engine.py` skipped locally because `node` is not in `PATH`; GitHub Actions runs `node webmap/test_engine_parity.mjs` on Node 20).
   - New test `test_split_meta_and_site_files_match_site_data` verified `meta.json` and every `sites/<name>.json` match `site_data.json` exactly.

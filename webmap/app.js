@@ -1642,7 +1642,7 @@ async function init() {
   setBasemap(state.basemapKey);
   map.on("click", handleMapClick);
 
-  const preferredInitialSite = isMobileViewport() ? "site_anthracnose" : "site_eugene";
+  const preferredInitialSite = "site_eugene";
 
   try {
     const metaResp = await fetch("./meta.json");
