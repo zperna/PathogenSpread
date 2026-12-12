@@ -469,6 +469,29 @@ test("per_pathogen_nlcd_scoring_updates_env_match", () => {
   assert(meanAnth > meanRrr, "anthracnose urban/deciduous land_cover_scores must score higher than red_ring_rot at site_anthracnose");
 });
 
+// 14. 36-sector wind rose kernel captures bimodal Eugene wind and calm scaling
+test("wind_rose_36_sector_bimodal_and_calm_scaling", () => {
+  const eugWind = siteData.sites.site_anthracnose.wind;
+  assert(Array.isArray(eugWind.sector_frequencies) && eugWind.sector_frequencies.length === 36, "expected 36 sector_frequencies");
+  const cfg = { transmission_mode: "airborne", decay_rate: 0.02, max_dispersal_distance_m: 200 };
+
+  const kNorth = dispersalKernel(0, 0, 0, 100, cfg, eugWind);
+  const kSouth = dispersalKernel(0, 0, 0, -100, cfg, eugWind);
+  const kEast = dispersalKernel(0, 0, 100, 0, cfg, eugWind);
+  const kWest = dispersalKernel(0, 0, -100, 0, cfg, eugWind);
+  assert(kNorth > kEast && kNorth > kWest, "EUG rose must favor north over east/west");
+  assert(kSouth > kEast && kSouth > kWest, "EUG rose must favor south over east/west");
+
+  const kIso = dispersalKernel(0, 0, 0, 100, cfg, null);
+  const kCalm = dispersalKernel(0, 0, 0, 100, cfg, { ...eugWind, calm_percent: 100 });
+  const kUniform = dispersalKernel(0, 0, 0, 100, cfg, {
+    sector_frequencies: new Array(36).fill(2.5),
+    calm_percent: 10,
+  });
+  assertClose(kCalm, kIso, 1e-12, "100% calm wind rose must match isotropic");
+  assertClose(kUniform, kIso, 1e-12, "uniform wind rose must match isotropic");
+});
+
 let passed = 0;
 for (const t of tests) {
   t.fn();

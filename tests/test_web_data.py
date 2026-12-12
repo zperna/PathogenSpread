@@ -50,8 +50,22 @@ def kernel(config, wind, src_x, src_y, tx, ty):
     rate = config["decay_rate"]
     if config["transmission_mode"] in ("airborne", "vector"):
         bearing = np.degrees(np.arctan2(dx, dy)) % 360
-        downwind = (wind["prevailing_direction_deg"] + 180) % 360
-        rate = rate * (1 - wind["directionality_strength"] * np.cos(np.radians(bearing - downwind)))
+        if wind.get("sector_frequencies") is not None:
+            freqs = np.asarray(wind["sector_frequencies"], dtype=float)
+            mean_f = float(freqs.mean())
+            active_frac = float(np.clip(1.0 - (wind.get("calm_percent") or 0.0) / 100.0, 0.0, 1.0))
+            if mean_f > 0.0 and active_frac > 0.0:
+                from_deg = (bearing + 180.0) % 360.0
+                pos = from_deg / 10.0
+                i0 = np.floor(pos).astype(int) % 36
+                i1 = (i0 + 1) % 36
+                frac = pos - np.floor(pos)
+                f = freqs[i0] * (1.0 - frac) + freqs[i1] * frac
+                bias = (f - mean_f) / (f + mean_f)
+                rate = rate * (1.0 - active_frac * bias)
+        else:
+            downwind = (wind["prevailing_direction_deg"] + 180) % 360
+            rate = rate * (1 - wind["directionality_strength"] * np.cos(np.radians(bearing - downwind)))
     k = np.exp(-rate * dist)
     return np.where(dist > config["max_dispersal_distance_m"], 0.0, k)
 
@@ -112,11 +126,11 @@ def test_port_rules_match_python_reference(site_data, reference, site_name):
 
 
 def test_reference_matches_recorded_runner_results(reference):
-    """Counts from docs/notes/per_pathogen_land_cover.md (2026-12-12)."""
+    """Counts from docs/notes/wind_rose_kernel.md (2026-12-12)."""
     expected = {
-        "site": 5,
-        "site_redringrot_2": 647,
-        "site_anthracnose": 86,
+        "site": 7,
+        "site_redringrot_2": 552,
+        "site_anthracnose": 84,
         "site_phytophthora": 0,
     }
     for site_name, n_new in expected.items():

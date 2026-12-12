@@ -182,12 +182,57 @@ export function computeEnvironmentalMatch(pathogenConfig, surfaces) {
 }
 
 /**
+ * Convert a 36-sector frequency array or IEM dict ({'355-004': 8.4, ...})
+ * into a Float64Array(36) ordered by sector center 0, 10, ..., 350 degrees
+ * (direction wind blows FROM).
+ */
+export function parseSectorFrequencies(sectorFrequencies) {
+  if (ArrayBuffer.isView(sectorFrequencies) && sectorFrequencies.length === 36) {
+    return sectorFrequencies;
+  }
+  const freqs = new Float64Array(36);
+  if (Array.isArray(sectorFrequencies)) {
+    if (sectorFrequencies.length !== 36) {
+      throw new Error(`sector_frequencies must have 36 entries, got ${sectorFrequencies.length}`);
+    }
+    for (let i = 0; i < 36; i++) {
+      freqs[i] = Number(sectorFrequencies[i]) || 0.0;
+    }
+    return freqs;
+  }
+  for (const [label, value] of Object.entries(sectorFrequencies)) {
+    const centerDeg = (parseInt(String(label).slice(0, 3), 10) + 5) % 360;
+    const idx = Math.floor(centerDeg / 10) % 36;
+    freqs[idx] = Number(value) || 0.0;
+  }
+  return freqs;
+}
+
+function prepareWindObject(wind) {
+  if (!wind || !wind.sector_frequencies) {
+    return wind;
+  }
+  const freqs = parseSectorFrequencies(wind.sector_frequencies);
+  let sum = 0.0;
+  for (let i = 0; i < 36; i++) sum += freqs[i];
+  const meanF = sum / 36.0;
+  const activeFrac = clamp01(1.0 - (Number(wind.calm_percent) || 0.0) / 100.0);
+  return {
+    ...wind,
+    _roseFreqs: freqs,
+    _roseMeanF: meanF,
+    _roseActiveFrac: activeFrac,
+  };
+}
+
+/**
  * Port rules 3 and 4: exponential dispersal kernel with hard cutoff at
  * max_dispersal_distance_m and optional directional wind bias for airborne
  * and vector transmission modes.
  *
- * Bearing is clockwise from north: atan2(dx, dy).
- * Downwind direction is (prevailing_direction_deg + 180) mod 360.
+ * When wind.sector_frequencies is present, uses the full 36-sector wind rose
+ * with circular linear interpolation and calm_percent scaling. Otherwise falls
+ * back to the single-vector cosine kernel.
  */
 export function dispersalKernel(srcX, srcY, targetX, targetY, pathogenConfig, wind = null) {
   const dx = targetX - srcX;
@@ -200,9 +245,34 @@ export function dispersalKernel(srcX, srcY, targetX, targetY, pathogenConfig, wi
   let rate = pathogenConfig.decay_rate;
   if (wind != null && WIND_MODES.has(pathogenConfig.transmission_mode)) {
     const bearingDeg = ((Math.atan2(dx, dy) * RAD_TO_DEG) % 360 + 360) % 360;
-    const downwindDeg = ((wind.prevailing_direction_deg + 180) % 360 + 360) % 360;
-    const alignment = Math.cos((bearingDeg - downwindDeg) * DEG_TO_RAD);
-    rate = rate * (1 - wind.directionality_strength * alignment);
+    if (wind._roseFreqs || wind.sector_frequencies) {
+      const freqs = wind._roseFreqs ?? parseSectorFrequencies(wind.sector_frequencies);
+      let meanF = wind._roseMeanF;
+      if (meanF === undefined) {
+        let sum = 0.0;
+        for (let i = 0; i < 36; i++) sum += freqs[i];
+        meanF = sum / 36.0;
+      }
+      const activeFrac =
+        wind._roseActiveFrac !== undefined
+          ? wind._roseActiveFrac
+          : clamp01(1.0 - (Number(wind.calm_percent) || 0.0) / 100.0);
+      if (meanF > 0.0 && activeFrac > 0.0) {
+        const fromDeg = (bearingDeg + 180.0) % 360.0;
+        const pos = fromDeg / 10.0;
+        const base = Math.floor(pos);
+        const i0 = base % 36;
+        const i1 = (i0 + 1) % 36;
+        const frac = pos - base;
+        const f = freqs[i0] * (1.0 - frac) + freqs[i1] * frac;
+        const bias = (f - meanF) / (f + meanF);
+        rate = rate * (1.0 - activeFrac * bias);
+      }
+    } else {
+      const downwindDeg = ((wind.prevailing_direction_deg + 180) % 360 + 360) % 360;
+      const alignment = Math.cos((bearingDeg - downwindDeg) * DEG_TO_RAD);
+      rate = rate * (1 - wind.directionality_strength * alignment);
+    }
   }
   return Math.exp(-rate * dist);
 }
@@ -500,7 +570,8 @@ function prepareRunState(site, pathogenConfig, speciesList, options = {}) {
     }
   }
 
-  const wind = options.wind !== undefined ? options.wind : (site.wind ?? null);
+  const rawWind = options.wind !== undefined ? options.wind : (site.wind ?? null);
+  const wind = prepareWindObject(rawWind);
 
   return {
     n,

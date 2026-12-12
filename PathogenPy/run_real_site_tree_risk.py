@@ -50,6 +50,8 @@ def load_wind(site_data_dir):
     return {
         "prevailing_direction_deg": wind_rose["prevailing_direction_deg"],
         "directionality_strength": wind_rose["directionality_strength"],
+        "calm_percent": wind_rose.get("calm_percent", 0.0),
+        "sector_frequencies": wind_rose.get("sector_frequencies"),
     }
 
 

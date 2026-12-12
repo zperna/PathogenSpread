@@ -37,6 +37,23 @@ def _bearing_matrix(sources_xy, targets_xy):
     return np.degrees(np.arctan2(dx, dy)) % 360
 
 
+def parse_sector_frequencies(sector_frequencies):
+    """Convert a 36-sector wind rose dict (e.g. {'355-004': 8.4, ...}) or
+    ordered 36-element sequence into a float array indexed 0..35 for sector
+    centers 0, 10, ..., 350 degrees (direction wind blows FROM)."""
+    if isinstance(sector_frequencies, dict):
+        freqs = np.zeros(36, dtype=float)
+        for label, value in sector_frequencies.items():
+            center_deg = (int(str(label)[:3]) + 5) % 360
+            idx = (center_deg // 10) % 36
+            freqs[idx] = float(value)
+        return freqs
+    freqs = np.asarray(sector_frequencies, dtype=float)
+    if freqs.shape != (36,):
+        raise ValueError(f"sector_frequencies must have 36 entries, got shape {freqs.shape}")
+    return freqs
+
+
 def _dispersal_kernel(distance_m, decay_rate, max_dispersal_m, bearing_deg=None, wind_bias=None):
     """
     Exponential decay kernel, hard-capped at max_dispersal_distance.
@@ -45,22 +62,41 @@ def _dispersal_kernel(distance_m, decay_rate, max_dispersal_m, bearing_deg=None,
 
     When bearing_deg (source-to-target compass bearing, from
     _bearing_matrix) and wind_bias are both given, the decay rate is
-    adjusted for each target. wind_bias is a {prevailing_direction_deg,
-    directionality_strength} dict, for example loaded from a site's
-    wind_rose.json. Targets downwind of a source decay more slowly, so
-    they reach farther. Targets upwind decay faster, so they reach less
-    far. directionality_strength sets the blend. 0 means no change
-    (isotropic). 1 means the full effect. This replaces the plain
-    isotropic call in that case. See
-    docs/feature_contracts/wind_dispersal_and_soil_reweight.md Part B.
-    prevailing_direction_deg is the direction the wind blows FROM
-    (standard meteorological convention, matching IEM). So downwind is
-    +180 deg.
+    adjusted for each target.
+
+    Two wind_bias modes are supported:
+    1. Full 36-sector wind rose (when 'sector_frequencies' is present):
+       circularly interpolates the frequency of wind blowing FROM
+       (bearing_deg + 180) % 360, compares it against the uniform mean
+       sector frequency via (f - mean_f) / (f + mean_f), and scales the
+       anisotropy by the active-wind fraction (1 - calm_percent / 100).
+       See docs/feature_contracts/wind_rose_kernel.md.
+    2. Single-vector cosine fallback (when only prevailing_direction_deg
+       and directionality_strength are given): uses
+       decay_rate * (1 - directionality_strength * cos(bearing - downwind)).
     """
     if bearing_deg is not None and wind_bias is not None:
-        downwind_deg = (wind_bias["prevailing_direction_deg"] + 180) % 360
-        alignment = np.cos(np.radians(bearing_deg - downwind_deg))
-        effective_decay_rate = decay_rate * (1 - wind_bias["directionality_strength"] * alignment)
+        sector_freqs = wind_bias.get("sector_frequencies")
+        if sector_freqs is not None:
+            freqs = parse_sector_frequencies(sector_freqs)
+            mean_f = float(freqs.mean())
+            calm_pct = float(wind_bias.get("calm_percent", 0.0) or 0.0)
+            active_frac = float(np.clip(1.0 - calm_pct / 100.0, 0.0, 1.0))
+            if mean_f > 0.0 and active_frac > 0.0:
+                from_deg = (np.asarray(bearing_deg, dtype=float) + 180.0) % 360.0
+                pos = from_deg / 10.0
+                i0 = np.floor(pos).astype(int) % 36
+                i1 = (i0 + 1) % 36
+                frac = pos - np.floor(pos)
+                f = freqs[i0] * (1.0 - frac) + freqs[i1] * frac
+                bias = (f - mean_f) / (f + mean_f)
+                effective_decay_rate = decay_rate * (1.0 - active_frac * bias)
+            else:
+                effective_decay_rate = decay_rate
+        else:
+            downwind_deg = (wind_bias["prevailing_direction_deg"] + 180) % 360
+            alignment = np.cos(np.radians(bearing_deg - downwind_deg))
+            effective_decay_rate = decay_rate * (1 - wind_bias["directionality_strength"] * alignment)
     else:
         effective_decay_rate = decay_rate
 

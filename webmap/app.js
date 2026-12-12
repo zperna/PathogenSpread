@@ -117,6 +117,7 @@ const state = {
     max_dispersal_distance_m: 200,
     decay_rate: 0.02,
     windEnabled: true,
+    windMode: "rose", // "rose" | "manual"
     prevailing_direction_deg: 224.7,
     directionality_strength: 0.156,
   },
@@ -289,6 +290,10 @@ function effectivePathogenConfig() {
 
 function effectiveWind() {
   if (!state.params.windEnabled) return null;
+  const siteWind = currentSite().wind;
+  if (state.params.windMode === "rose" && siteWind?.sector_frequencies) {
+    return siteWind;
+  }
   return {
     prevailing_direction_deg: state.params.prevailing_direction_deg,
     directionality_strength: state.params.directionality_strength,
@@ -655,6 +660,7 @@ function loadDefaultParamsForCurrentSelection() {
   state.params.max_dispersal_distance_m = pathogen.max_dispersal_distance_m;
   state.params.decay_rate = pathogen.decay_rate;
   state.params.windEnabled = true;
+  state.params.windMode = site.wind?.sector_frequencies ? "rose" : "manual";
   state.params.prevailing_direction_deg = site.wind.prevailing_direction_deg;
   state.params.directionality_strength = site.wind.directionality_strength;
 
@@ -700,13 +706,55 @@ function syncParamControlsFromState() {
     el.windControls.classList.remove("wind-controls-disabled");
   }
 
-  const downwind = (state.params.prevailing_direction_deg + 180) % 360;
-  el.windArrowGroup.setAttribute("transform", `rotate(${downwind} 20 20)`);
-
   const w = currentSite().wind;
-  el.windStationInfo.innerHTML =
-    `<strong>${w.station_name ?? w.station_id ?? "Wind"}</strong><br>` +
-    `Arrow shows downwind (${Math.round(downwind)}°) · ${w.calm_percent ?? "—"}% calm`;
+  const hasRose = Boolean(w?.sector_frequencies && w.sector_frequencies.length === 36);
+  const usingRose = state.params.windMode === "rose" && hasRose;
+
+  if (el.btnWindRose) {
+    el.btnWindRose.classList.toggle("active", usingRose);
+    el.btnWindRose.disabled = !hasRose;
+  }
+  if (el.btnWindManual) {
+    el.btnWindManual.classList.toggle("active", !usingRose);
+  }
+  if (el.windManualSliders) {
+    el.windManualSliders.classList.toggle("hidden", usingRose);
+  }
+
+  if (usingRose && el.windRoseGroup) {
+    const freqs = w.sector_frequencies;
+    let maxF = 0;
+    for (let i = 0; i < 36; i++) {
+      if (freqs[i] > maxF) maxF = freqs[i];
+    }
+    const pts = [];
+    for (let s = 0; s < 36; s++) {
+      // Draw downwind lobe: wind blowing FROM s*10 blows TOWARD (s*10 + 180)
+      const downwindRad = (((s * 10 + 180) % 360) * Math.PI) / 180;
+      const r = maxF > 0 ? 3 + (freqs[s] / maxF) * 12.5 : 3;
+      const x = 20 + r * Math.sin(downwindRad);
+      const y = 20 - r * Math.cos(downwindRad);
+      pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+    }
+    el.windRoseGroup.innerHTML =
+      `<polygon points="${pts.join(" ")}" fill="rgba(15, 118, 110, 0.35)" stroke="#0f766e" stroke-width="1.2" />` +
+      `<circle cx="20" cy="20" r="1.8" fill="#0f766e" />`;
+    el.windRoseGroup.style.display = "";
+    el.windArrowGroup.style.display = "none";
+    el.windStationInfo.innerHTML =
+      `<strong>${w.station_name ?? w.station_id ?? "Wind"}</strong><br>` +
+      `36-sector downwind rose · ${w.calm_percent ?? "—"}% calm`;
+  } else {
+    if (el.windRoseGroup) {
+      el.windRoseGroup.style.display = "none";
+    }
+    el.windArrowGroup.style.display = "";
+    const downwind = (state.params.prevailing_direction_deg + 180) % 360;
+    el.windArrowGroup.setAttribute("transform", `rotate(${downwind} 20 20)`);
+    el.windStationInfo.innerHTML =
+      `<strong>${w.station_name ?? w.station_id ?? "Wind"}</strong><br>` +
+      `Manual downwind (${Math.round(downwind)}°) · ${w.calm_percent ?? "—"}% calm`;
+  }
 }
 
 function setBasemap(key) {
@@ -1394,8 +1442,12 @@ function bindDomElements() {
     "chk-wind-enabled",
     "wind-mode-badge",
     "wind-controls",
+    "btn-wind-rose",
+    "btn-wind-manual",
+    "wind-rose-group",
     "wind-arrow-group",
     "wind-station-info",
+    "wind-manual-sliders",
     "slider-wind-dir",
     "val-wind-dir",
     "slider-wind-strength",
@@ -1627,6 +1679,21 @@ function wireEvents() {
     syncParamControlsFromState();
     recomputeAndRender(true);
   });
+
+  if (el.btnWindRose) {
+    el.btnWindRose.addEventListener("click", () => {
+      state.params.windMode = "rose";
+      syncParamControlsFromState();
+      recomputeAndRender(true);
+    });
+  }
+  if (el.btnWindManual) {
+    el.btnWindManual.addEventListener("click", () => {
+      state.params.windMode = "manual";
+      syncParamControlsFromState();
+      recomputeAndRender(true);
+    });
+  }
 
   el.btnResetParams.addEventListener("click", () => {
     loadDefaultParamsForCurrentSelection();

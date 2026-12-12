@@ -55,6 +55,8 @@ def run_one(pathogen_key, site_name, output_basename):
         wind = {
             "prevailing_direction_deg": wind_rose["prevailing_direction_deg"],
             "directionality_strength": wind_rose["directionality_strength"],
+            "calm_percent": wind_rose.get("calm_percent", 0.0),
+            "sector_frequencies": wind_rose.get("sector_frequencies"),
         }
 
     risk = compute_risk_raster(config, environment, source_xy, wind=wind)

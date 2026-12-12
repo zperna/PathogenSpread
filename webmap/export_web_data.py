@@ -29,7 +29,7 @@ from pathogens import PATHOGENS  # noqa: E402
 from run_real_site_tree_spread import RUNS, load_wind  # noqa: E402
 from site_tree_inventory import build_host_inventory  # noqa: E402
 from spatial_inputs import NLCD_SCORE_MAP, load_site_grid, score_land_cover_for_pathogen  # noqa: E402
-from spread_engine import _sample_grid_at_points, compute_risk  # noqa: E402
+from spread_engine import _sample_grid_at_points, compute_risk, parse_sector_frequencies  # noqa: E402
 from spread_simulation import simulate_spread  # noqa: E402
 
 DATA_ROOT = PROJECT_ROOT / "data"
@@ -181,6 +181,11 @@ def build_site(site_name, pathogen_key, species_index):
             "station_name": wind_rose.get("station_name"),
             "distance_km": wind_rose.get("distance_km"),
             "calm_percent": wind_rose.get("calm_percent"),
+            "sector_frequencies": (
+                _float_list(parse_sector_frequencies(wind["sector_frequencies"]), 6)
+                if wind.get("sector_frequencies") is not None
+                else None
+            ),
         },
         "known_cases": {
             "id": known["tree_id"].astype(str).tolist(),

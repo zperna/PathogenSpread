@@ -29,6 +29,7 @@ from run_real_site_tree_spread import RUNS, load_wind  # noqa: E402
 from shapefile_reader import read_point_shapefile  # noqa: E402
 from spatial_inputs import load_known_cases, load_site_grid, score_land_cover_for_pathogen  # noqa: E402
 from species_crosswalk import to_engine_species  # noqa: E402
+from spread_engine import parse_sector_frequencies  # noqa: E402
 
 DATA_ROOT = PROJECT_ROOT / "data"
 EUGENE_DIR = DATA_ROOT / "site_eugene"
@@ -152,6 +153,11 @@ def main():
             "station_name": wind_rose.get("station_name"),
             "distance_km": wind_rose.get("distance_km"),
             "calm_percent": wind_rose.get("calm_percent"),
+            "sector_frequencies": (
+                [round(float(v), 6) for v in parse_sector_frequencies(wind["sector_frequencies"])]
+                if wind.get("sector_frequencies") is not None
+                else None
+            ),
         },
         "known_cases": known_by_pathogen["anthracnose"],
         "known_cases_by_pathogen": known_by_pathogen,
