@@ -430,6 +430,17 @@ test("site_eugene_decodes_runs_and_matches_direct_kernel", () => {
   }
 });
 
+// 12. Split meta.json + per-site JSON files exist and match site_data.json
+const metaData = JSON.parse(await readTextFile("meta.json"));
+test("split_meta_and_per_site_files_match_site_data", () => {
+  assert(metaData.format_version === siteData.format_version, "meta format_version mismatch");
+  assert(metaData.caveat === siteData.caveat, "meta caveat mismatch");
+  assert(metaData.site_files && metaData.site_files.site_eugene === "site_eugene.json", "meta missing site_eugene");
+  for (const siteName of ALL_SITES) {
+    assert(metaData.site_files[siteName] === `sites/${siteName}.json`, `meta missing ${siteName}`);
+  }
+});
+
 let passed = 0;
 for (const t of tests) {
   t.fn();

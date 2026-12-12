@@ -99,10 +99,12 @@ const RISK_STOPS = [
 
 const state = {
   siteData: null,
+  siteFiles: {},
   siteName: "site_eugene",
   pathogenKey: "anthracnose",
   viewMode: "spread", // "spread" | "risk"
   clickMode: "inspect", // "inspect" | "infect" | "add"
+  mobileSheet: null, // null | "curve" | "legend"
   includeKnownCases: true,
   initialInfectedIds: new Set(),
   addedTrees: [], // [{id, x, y, species, dbh_in}]
@@ -118,6 +120,7 @@ const state = {
   currentGen: 0,
   playing: false,
   playTimer: null,
+  recomputeTimer: null,
   basemapKey: "esri_topo",
   overlayKey: "none",
   overlayOpacity: 0.55,
@@ -125,6 +128,77 @@ const state = {
   lastRisk: null,
   lastSim: null,
 };
+
+function isMobileViewport() {
+  return Boolean(window.matchMedia && window.matchMedia("(max-width: 900px)").matches);
+}
+
+function isCoarsePointer() {
+  return Boolean(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+}
+
+function syncMobileDockHeight() {
+  if (!el.mobileDock || !el.mapStage) return;
+  const h = el.mobileDock.offsetHeight || 0;
+  if (h > 0) {
+    el.mapStage.style.setProperty("--mobile-dock-h", `${h}px`);
+  }
+}
+
+function setSidebarOpen(open) {
+  if (!el.sidebar) return;
+  el.sidebar.classList.toggle("collapsed", !open);
+  if (el.sidebarBackdrop) {
+    el.sidebarBackdrop.classList.toggle("hidden", !open || !isMobileViewport());
+  }
+  if (el.btnToggleSidebar) {
+    el.btnToggleSidebar.setAttribute("aria-expanded", String(open));
+  }
+  if (open && isMobileViewport()) {
+    setMobileSheet(null);
+  }
+  setTimeout(() => map && map.invalidateSize(), 220);
+}
+
+function setMobileSheet(sheet) {
+  state.mobileSheet = state.mobileSheet === sheet ? null : sheet;
+  const openCurve = state.mobileSheet === "curve";
+  const openLegend = state.mobileSheet === "legend";
+  if (el.curveCard) el.curveCard.classList.toggle("mobile-open", openCurve);
+  if (el.legendSheet) el.legendSheet.classList.toggle("mobile-open", openLegend);
+  if (el.btnToggleCurve) {
+    el.btnToggleCurve.classList.toggle("active", openCurve);
+    el.btnToggleCurve.setAttribute("aria-expanded", String(openCurve));
+  }
+  if (el.btnToggleLegend) {
+    el.btnToggleLegend.classList.toggle("active", openLegend);
+    el.btnToggleLegend.setAttribute("aria-expanded", String(openLegend));
+  }
+  if (state.mobileSheet && isMobileViewport()) {
+    setSidebarOpen(false);
+  }
+  syncMobileDockHeight();
+}
+
+function scheduleRecompute(resetGenToEnd = true) {
+  if (state.recomputeTimer) {
+    clearTimeout(state.recomputeTimer);
+  }
+  const site = state.siteData?.sites?.[state.siteName];
+  const delay = site && site.trees.id.length > 10000 ? 100 : 25;
+  state.recomputeTimer = setTimeout(() => {
+    state.recomputeTimer = null;
+    recomputeAndRender(resetGenToEnd);
+  }, delay);
+}
+
+function flushRecompute(resetGenToEnd = true) {
+  if (state.recomputeTimer) {
+    clearTimeout(state.recomputeTimer);
+    state.recomputeTimer = null;
+    recomputeAndRender(resetGenToEnd);
+  }
+}
 
 // Per-site caches
 const decodedGridsCache = new Map();
@@ -262,14 +336,20 @@ async function ensureSiteLoaded(siteName) {
   if (state.siteData.sites[siteName]) {
     return;
   }
-  if (siteName === "site_eugene") {
-    el.loadingOverlay.textContent = "Loading Eugene-wide dataset (45,570 trees · 30 m)…";
-    el.loadingOverlay.classList.remove("hidden");
-    const resp = await fetch("./site_eugene.json");
+  const relPath = state.siteFiles[siteName] ?? (siteName === "site_eugene" ? "site_eugene.json" : null);
+  if (!relPath) {
+    throw new Error(`No data file registered for ${siteName}`);
+  }
+  const label = SITE_LABELS[siteName] ?? siteName;
+  el.loadingOverlay.textContent = `Loading ${label}…`;
+  el.loadingOverlay.classList.remove("hidden");
+  try {
+    const resp = await fetch(`./${relPath}`);
     if (!resp.ok) {
-      throw new Error(`HTTP ${resp.status} loading site_eugene.json`);
+      throw new Error(`HTTP ${resp.status} loading ${relPath}`);
     }
-    state.siteData.sites.site_eugene = await resp.json();
+    state.siteData.sites[siteName] = await resp.json();
+  } finally {
     el.loadingOverlay.classList.add("hidden");
   }
 }
@@ -308,7 +388,7 @@ function createTreeCanvasLayer() {
       }
 
       const size = this._map.getSize();
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const topLeft = this._map.containerPointToLayerPoint([0, 0]);
       L.DomUtil.setPosition(this._canvas, topLeft);
 
@@ -471,7 +551,7 @@ function createTreeCanvasLayer() {
       }
     },
 
-    findTreeAtPoint(containerPt, maxDistPx = 11) {
+    findTreeAtPoint(containerPt, maxDistPx = isCoarsePointer() ? 24 : 11) {
       if (!this._map || !state.siteData) return null;
       const site = rawSite();
       const { lats, lons } = getHostLatLons(state.siteName);
@@ -540,11 +620,12 @@ function showHint(message, timeoutMs = 0) {
 }
 
 function updateModeHint() {
+  const verb = isCoarsePointer() ? "tap" : "click";
   if (state.clickMode === "infect") {
-    showHint("Infect mode: click any tree to toggle it as an initial infection source");
+    showHint(`Infect mode: ${verb} any tree to toggle it as an initial infection source`);
   } else if (state.clickMode === "add") {
     const sp = formatSpecies(el.selectAddSpecies.value);
-    showHint(`Add Tree mode: click inside the dashed site boundary to place a session-only ${sp}`);
+    showHint(`Add Tree mode: ${verb} inside the dashed site boundary to place a session-only ${sp}`);
   } else {
     showHint("");
   }
@@ -557,6 +638,9 @@ function stopPlayback() {
   }
   state.playing = false;
   el.btnPlay.textContent = "Play";
+  if (el.btnMobilePlay) {
+    el.btnMobilePlay.textContent = "Play";
+  }
 }
 
 function loadDefaultParamsForCurrentSelection() {
@@ -834,6 +918,13 @@ function recomputeAndRender(resetGenToEnd = false) {
     state.currentGen = maxGen;
   }
   el.sliderGen.value = String(state.currentGen);
+  if (el.sliderMobileGen) {
+    el.sliderMobileGen.max = String(maxGen);
+    el.sliderMobileGen.value = String(state.currentGen);
+  }
+  if (el.mobileScrubberRow) {
+    el.mobileScrubberRow.classList.toggle("hidden", state.viewMode !== "spread" || maxGen === 0);
+  }
 
   updateSourceCountPill();
   updateScrubberText();
@@ -841,6 +932,7 @@ function recomputeAndRender(resetGenToEnd = false) {
   renderRangeRings();
   renderSummaryAndCurve();
   renderLegend();
+  syncMobileDockHeight();
 }
 
 function updateSourceCountPill() {
@@ -853,6 +945,14 @@ function updateScrubberText() {
   if (!sim) return;
   const maxGen = sim.summary.generations_with_spread;
   el.genStatusLabel.textContent = `Gen ${state.currentGen} / ${maxGen}`;
+  if (el.mobileGenBadge) {
+    const shownInfected =
+      state.currentGen === 0
+        ? 0
+        : (sim.log[state.currentGen - 1]?.cumulative_infected ?? sim.summary.n_initial_cases) -
+          sim.summary.n_initial_cases;
+    el.mobileGenBadge.textContent = `Gen ${state.currentGen}/${maxGen} · +${Math.max(0, shownInfected)}`;
+  }
 
   if (sim.summary.n_initial_cases === 0) {
     el.genDetailText.textContent = "No active sources. Enable known cases or click a tree to infect.";
@@ -984,7 +1084,18 @@ function openTreePopup(idx, isAdded, lat, lon) {
     delBtn.addEventListener("click", () => deleteAddedTree(info.id));
   }
 
-  activePopup = L.popup({ maxWidth: 270 }).setLatLng([lat, lon]).setContent(container).openOn(map);
+  if (isMobileViewport()) {
+    setMobileSheet(null);
+  }
+  const maxWidth = Math.min(270, Math.max(200, window.innerWidth - 48));
+  activePopup = L.popup({
+    maxWidth,
+    autoPanPaddingTopLeft: [16, 56],
+    autoPanPaddingBottomRight: [16, isMobileViewport() ? 140 : 24],
+  })
+    .setLatLng([lat, lon])
+    .setContent(container)
+    .openOn(map);
 }
 
 function handleMapClick(ev) {
@@ -1178,22 +1289,36 @@ function setViewMode(mode) {
   el.btnViewSpread.classList.toggle("active", mode === "spread");
   el.btnViewRisk.classList.toggle("active", mode === "risk");
   el.sectionScrubber.classList.toggle("hidden", mode !== "spread");
+  if (el.mobileScrubberRow) {
+    const maxGen = state.lastSim ? state.lastSim.summary.generations_with_spread : 0;
+    el.mobileScrubberRow.classList.toggle("hidden", mode !== "spread" || maxGen === 0);
+  }
   treeCanvasLayer.redraw();
   renderSummaryAndCurve();
   renderLegend();
+  syncMobileDockHeight();
 }
 
-function setClickMode(mode) {
+function setClickMode(mode, { closeSidebarOnMobile = false } = {}) {
   state.clickMode = mode;
   el.btnModeInspect.classList.toggle("active", mode === "inspect");
   el.btnModeInfect.classList.toggle("active", mode === "infect");
   el.btnModeAdd.classList.toggle("active", mode === "add");
+  if (el.btnMobileModeInspect) el.btnMobileModeInspect.classList.toggle("active", mode === "inspect");
+  if (el.btnMobileModeInfect) el.btnMobileModeInfect.classList.toggle("active", mode === "infect");
+  if (el.btnMobileModeAdd) el.btnMobileModeAdd.classList.toggle("active", mode === "add");
   el.addTreePanel.classList.toggle("hidden", mode !== "add");
 
   el.mapStage.classList.toggle("map-mode-add", mode === "add");
   el.mapStage.classList.toggle("map-mode-infect", mode === "infect");
   if (mode !== "inspect") {
     map.closePopup();
+    if (isMobileViewport()) {
+      setMobileSheet(null);
+    }
+  }
+  if (closeSidebarOnMobile && isMobileViewport() && mode !== "add") {
+    setSidebarOpen(false);
   }
   updateModeHint();
 }
@@ -1201,7 +1326,10 @@ function setClickMode(mode) {
 function bindDomElements() {
   const ids = [
     "sidebar",
+    "sidebar-backdrop",
     "btn-toggle-sidebar",
+    "btn-close-sidebar",
+    "btn-place-on-map",
     "caveat-banner",
     "site-meta-badge",
     "mode-pill",
@@ -1253,12 +1381,26 @@ function bindDomElements() {
     "chk-range-rings",
     "map-stage",
     "floating-hint",
+    "curve-card",
+    "btn-close-curve",
     "kpi-initial",
     "kpi-new",
     "kpi-total",
     "kpi-gens",
     "epidemic-svg",
+    "legend-sheet",
+    "btn-close-legend",
     "legend-card",
+    "mobile-dock",
+    "mobile-scrubber-row",
+    "btn-mobile-play",
+    "slider-mobile-gen",
+    "mobile-gen-badge",
+    "btn-mobile-mode-inspect",
+    "btn-mobile-mode-infect",
+    "btn-mobile-mode-add",
+    "btn-toggle-curve",
+    "btn-toggle-legend",
     "loading-overlay",
   ];
   for (const id of ids) {
@@ -1267,10 +1409,72 @@ function bindDomElements() {
   }
 }
 
+function togglePlayback() {
+  if (state.playing) {
+    stopPlayback();
+    return;
+  }
+  const maxGen = state.lastSim ? state.lastSim.summary.generations_with_spread : 0;
+  if (maxGen === 0) return;
+  if (state.currentGen >= maxGen) {
+    setGenerationStep(0);
+  }
+  state.playing = true;
+  el.btnPlay.textContent = "Pause";
+  if (el.btnMobilePlay) el.btnMobilePlay.textContent = "Pause";
+  state.playTimer = setInterval(() => {
+    if (state.currentGen >= maxGen) {
+      stopPlayback();
+      return;
+    }
+    setGenerationStep(state.currentGen + 1);
+  }, 650);
+}
+
+function setGenerationStep(step) {
+  state.currentGen = step;
+  el.sliderGen.value = String(step);
+  if (el.sliderMobileGen) el.sliderMobileGen.value = String(step);
+  updateScrubberText();
+  treeCanvasLayer.redraw();
+  renderSummaryAndCurve();
+}
+
 function wireEvents() {
   el.btnToggleSidebar.addEventListener("click", () => {
-    el.sidebar.classList.toggle("collapsed");
-    setTimeout(() => map.invalidateSize(), 220);
+    setSidebarOpen(el.sidebar.classList.contains("collapsed"));
+  });
+
+  if (el.btnCloseSidebar) {
+    el.btnCloseSidebar.addEventListener("click", () => setSidebarOpen(false));
+  }
+  if (el.sidebarBackdrop) {
+    el.sidebarBackdrop.addEventListener("click", () => setSidebarOpen(false));
+  }
+  if (el.btnPlaceOnMap) {
+    el.btnPlaceOnMap.addEventListener("click", () => setSidebarOpen(false));
+  }
+  if (el.btnToggleCurve) {
+    el.btnToggleCurve.addEventListener("click", () => setMobileSheet("curve"));
+  }
+  if (el.btnToggleLegend) {
+    el.btnToggleLegend.addEventListener("click", () => setMobileSheet("legend"));
+  }
+  if (el.btnCloseCurve) {
+    el.btnCloseCurve.addEventListener("click", () => setMobileSheet(null));
+  }
+  if (el.btnCloseLegend) {
+    el.btnCloseLegend.addEventListener("click", () => setMobileSheet(null));
+  }
+
+  window.addEventListener("resize", () => {
+    if (!isMobileViewport()) {
+      el.sidebar.classList.remove("collapsed");
+      if (el.sidebarBackdrop) el.sidebarBackdrop.classList.add("hidden");
+    } else if (el.sidebarBackdrop) {
+      el.sidebarBackdrop.classList.toggle("hidden", el.sidebar.classList.contains("collapsed"));
+    }
+    syncMobileDockHeight();
   });
 
   el.selectSite.addEventListener("change", async () => {
@@ -1291,6 +1495,9 @@ function wireEvents() {
     state.addedTrees = [];
     loadDefaultParamsForCurrentSelection();
     rebuildSiteLayers();
+    if (isMobileViewport()) {
+      setSidebarOpen(false);
+    }
   });
 
   el.selectPathogen.addEventListener("change", () => {
@@ -1303,9 +1510,19 @@ function wireEvents() {
   el.btnViewSpread.addEventListener("click", () => setViewMode("spread"));
   el.btnViewRisk.addEventListener("click", () => setViewMode("risk"));
 
-  el.btnModeInspect.addEventListener("click", () => setClickMode("inspect"));
-  el.btnModeInfect.addEventListener("click", () => setClickMode("infect"));
+  el.btnModeInspect.addEventListener("click", () => setClickMode("inspect", { closeSidebarOnMobile: true }));
+  el.btnModeInfect.addEventListener("click", () => setClickMode("infect", { closeSidebarOnMobile: true }));
   el.btnModeAdd.addEventListener("click", () => setClickMode("add"));
+
+  if (el.btnMobileModeInspect) {
+    el.btnMobileModeInspect.addEventListener("click", () => setClickMode("inspect"));
+  }
+  if (el.btnMobileModeInfect) {
+    el.btnMobileModeInfect.addEventListener("click", () => setClickMode("infect"));
+  }
+  if (el.btnMobileModeAdd) {
+    el.btnMobileModeAdd.addEventListener("click", () => setClickMode("add"));
+  }
 
   el.selectAddSpecies.addEventListener("change", updateModeHint);
 
@@ -1342,73 +1559,41 @@ function wireEvents() {
 
   el.sliderGen.addEventListener("input", () => {
     stopPlayback();
-    state.currentGen = parseInt(el.sliderGen.value, 10);
-    updateScrubberText();
-    treeCanvasLayer.redraw();
-    renderSummaryAndCurve();
+    setGenerationStep(parseInt(el.sliderGen.value, 10));
   });
-
-  el.btnPlay.addEventListener("click", () => {
-    if (state.playing) {
+  if (el.sliderMobileGen) {
+    el.sliderMobileGen.addEventListener("input", () => {
       stopPlayback();
-      return;
-    }
-    const maxGen = state.lastSim ? state.lastSim.summary.generations_with_spread : 0;
-    if (maxGen === 0) return;
-    if (state.currentGen >= maxGen) {
-      state.currentGen = 0;
-      el.sliderGen.value = "0";
-      updateScrubberText();
-      treeCanvasLayer.redraw();
-      renderSummaryAndCurve();
-    }
-    state.playing = true;
-    el.btnPlay.textContent = "Pause";
-    state.playTimer = setInterval(() => {
-      if (state.currentGen >= maxGen) {
-        stopPlayback();
-        return;
-      }
-      state.currentGen++;
-      el.sliderGen.value = String(state.currentGen);
-      updateScrubberText();
-      treeCanvasLayer.redraw();
-      renderSummaryAndCurve();
-    }, 650);
-  });
+      setGenerationStep(parseInt(el.sliderMobileGen.value, 10));
+    });
+  }
 
-  el.sliderThreshold.addEventListener("input", () => {
-    state.params.promotion_threshold = parseFloat(el.sliderThreshold.value);
-    syncParamControlsFromState();
-    recomputeAndRender(true);
-  });
+  el.btnPlay.addEventListener("click", togglePlayback);
+  if (el.btnMobilePlay) {
+    el.btnMobilePlay.addEventListener("click", togglePlayback);
+  }
 
-  el.sliderMaxDist.addEventListener("input", () => {
-    state.params.max_dispersal_distance_m = parseFloat(el.sliderMaxDist.value);
-    syncParamControlsFromState();
-    recomputeAndRender(true);
-  });
+  const wireParamSlider = (sliderEl, prop) => {
+    sliderEl.addEventListener("input", () => {
+      state.params[prop] = parseFloat(sliderEl.value);
+      syncParamControlsFromState();
+      scheduleRecompute(true);
+    });
+    sliderEl.addEventListener("change", () => {
+      state.params[prop] = parseFloat(sliderEl.value);
+      syncParamControlsFromState();
+      flushRecompute(true);
+    });
+  };
 
-  el.sliderDecay.addEventListener("input", () => {
-    state.params.decay_rate = parseFloat(el.sliderDecay.value);
-    syncParamControlsFromState();
-    recomputeAndRender(true);
-  });
+  wireParamSlider(el.sliderThreshold, "promotion_threshold");
+  wireParamSlider(el.sliderMaxDist, "max_dispersal_distance_m");
+  wireParamSlider(el.sliderDecay, "decay_rate");
+  wireParamSlider(el.sliderWindDir, "prevailing_direction_deg");
+  wireParamSlider(el.sliderWindStrength, "directionality_strength");
 
   el.chkWindEnabled.addEventListener("change", () => {
     state.params.windEnabled = el.chkWindEnabled.checked;
-    syncParamControlsFromState();
-    recomputeAndRender(true);
-  });
-
-  el.sliderWindDir.addEventListener("input", () => {
-    state.params.prevailing_direction_deg = parseFloat(el.sliderWindDir.value);
-    syncParamControlsFromState();
-    recomputeAndRender(true);
-  });
-
-  el.sliderWindStrength.addEventListener("input", () => {
-    state.params.directionality_strength = parseFloat(el.sliderWindStrength.value);
     syncParamControlsFromState();
     recomputeAndRender(true);
   });
@@ -1439,6 +1624,11 @@ function wireEvents() {
 async function init() {
   bindDomElements();
 
+  if (isMobileViewport()) {
+    el.sidebar.classList.add("collapsed");
+    el.btnToggleSidebar.setAttribute("aria-expanded", "false");
+  }
+
   map = L.map("map", {
     preferCanvas: true,
     zoomControl: true,
@@ -1452,19 +1642,41 @@ async function init() {
   setBasemap(state.basemapKey);
   map.on("click", handleMapClick);
 
+  const preferredInitialSite = isMobileViewport() ? "site_anthracnose" : "site_eugene";
+
   try {
-    const [siteResp, eugeneResp] = await Promise.all([
-      fetch("./site_data.json"),
-      fetch("./site_eugene.json"),
-    ]);
-    if (!siteResp.ok) {
-      throw new Error(`HTTP ${siteResp.status} loading site_data.json`);
-    }
-    state.siteData = await siteResp.json();
-    if (eugeneResp.ok) {
-      state.siteData.sites.site_eugene = await eugeneResp.json();
+    const metaResp = await fetch("./meta.json");
+    if (metaResp.ok) {
+      const meta = await metaResp.json();
+      state.siteFiles = meta.site_files ?? {};
+      state.siteData = { ...meta, sites: {} };
+      const available = Object.keys(state.siteFiles);
+      state.siteName = state.siteFiles[preferredInitialSite]
+        ? preferredInitialSite
+        : available[0] ?? "site_anthracnose";
+      const initialFile = state.siteFiles[state.siteName];
+      el.loadingOverlay.textContent = `Loading ${SITE_LABELS[state.siteName] ?? state.siteName}…`;
+      const initialResp = await fetch(`./${initialFile}`);
+      if (!initialResp.ok) {
+        throw new Error(`HTTP ${initialResp.status} loading ${initialFile}`);
+      }
+      state.siteData.sites[state.siteName] = await initialResp.json();
     } else {
-      state.siteName = "site_anthracnose";
+      // Fallback for legacy static builds without split meta.json / sites/*.json
+      const [siteResp, eugeneResp] = await Promise.all([
+        fetch("./site_data.json"),
+        fetch("./site_eugene.json"),
+      ]);
+      if (!siteResp.ok) {
+        throw new Error(`HTTP ${siteResp.status} loading site_data.json`);
+      }
+      state.siteData = await siteResp.json();
+      if (eugeneResp.ok) {
+        state.siteData.sites.site_eugene = await eugeneResp.json();
+      }
+      state.siteName = state.siteData.sites[preferredInitialSite]
+        ? preferredInitialSite
+        : "site_anthracnose";
     }
   } catch (err) {
     el.loadingOverlay.textContent = `Failed to load web map data: ${err.message}. Serve webmap/ over HTTP (e.g. python3 -m http.server).`;
@@ -1473,10 +1685,12 @@ async function init() {
 
   el.caveatBanner.textContent = state.siteData.caveat;
 
-  // Populate site selector in preferred order (All of Eugene first)
+  const knownKeys = Object.keys(state.siteFiles).length
+    ? Object.keys(state.siteFiles)
+    : Object.keys(state.siteData.sites);
   const siteKeys = [
-    ...SITE_ORDER.filter((k) => state.siteData.sites[k]),
-    ...Object.keys(state.siteData.sites).filter((k) => !SITE_ORDER.includes(k)),
+    ...SITE_ORDER.filter((k) => knownKeys.includes(k)),
+    ...knownKeys.filter((k) => !SITE_ORDER.includes(k)),
   ];
   for (const siteKey of siteKeys) {
     const opt = document.createElement("option");
@@ -1485,6 +1699,8 @@ async function init() {
     el.selectSite.appendChild(opt);
   }
   el.selectSite.value = state.siteName;
+
+  state.pathogenKey = rawSite().default_pathogen ?? state.pathogenKey;
 
   // Populate pathogen selector
   for (const [key, cfg] of Object.entries(state.siteData.pathogens)) {
@@ -1507,6 +1723,7 @@ async function init() {
   wireEvents();
   loadDefaultParamsForCurrentSelection();
   rebuildSiteLayers();
+  syncMobileDockHeight();
 
   el.loadingOverlay.classList.add("hidden");
 }

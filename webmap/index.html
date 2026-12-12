@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
   <title>PathogenSpread — Interactive What-If Map</title>
   <link
@@ -17,7 +18,7 @@
   <div class="app-shell">
     <header class="topbar">
       <div class="topbar-left">
-        <button id="btn-toggle-sidebar" class="sidebar-toggle-btn" type="button">Controls</button>
+        <button id="btn-toggle-sidebar" class="sidebar-toggle-btn" type="button" aria-expanded="false" aria-controls="sidebar">Controls</button>
         <span class="brand">PathogenSpread</span>
         <span class="brand-sub">Interactive Tree Spread Explorer</span>
         <span id="caveat-banner" class="caveat-pill">Illustrative what-if, not a forecast</span>
@@ -28,7 +29,12 @@
     </header>
 
     <div class="workspace">
+      <div id="sidebar-backdrop" class="sidebar-backdrop hidden" aria-hidden="true"></div>
       <aside id="sidebar" class="sidebar">
+        <div class="sidebar-mobile-header">
+          <span class="sidebar-mobile-title">Controls</span>
+          <button id="btn-close-sidebar" class="btn btn-sm" type="button" aria-label="Close controls">Done</button>
+        </div>
         <!-- Site & Pathogen -->
         <section class="section">
           <div class="section-header">
@@ -101,8 +107,9 @@
               <span>Mark newly added tree as infected source</span>
             </label>
             <p class="helper-text">
-              Click inside the dashed 2 km site box to add a field tree. Added trees last for this session only; a page reload clears them.
+              Click or tap inside the dashed site boundary to add a field tree. Added trees last for this session only; a page reload clears them.
             </p>
+            <button id="btn-place-on-map" class="btn btn-primary mobile-only-btn" type="button">Tap Map to Place Tree</button>
             <div id="added-trees-wrap" class="hidden">
               <div class="field-row" style="margin-bottom: 4px;">
                 <span class="helper-text"><strong id="added-tree-count">0</strong> session tree(s)</span>
@@ -230,10 +237,13 @@
         <div id="floating-hint" class="floating-hint hidden"></div>
 
         <!-- Epidemic Curve & Summary Card -->
-        <div class="curve-card">
+        <div id="curve-card" class="curve-card">
           <div class="curve-header">
             <span class="curve-title">Spread Summary &amp; Epidemic Curve</span>
-            <span class="curve-caveat">What-if, not a forecast</span>
+            <div class="curve-header-right">
+              <span class="curve-caveat">What-if, not a forecast</span>
+              <button id="btn-close-curve" class="card-close-btn" type="button" aria-label="Close chart">&times;</button>
+            </div>
           </div>
           <div class="kpi-grid">
             <div class="kpi">
@@ -257,9 +267,33 @@
         </div>
 
         <!-- Legend Card -->
-        <div id="legend-card" class="legend-card"></div>
+        <div id="legend-sheet" class="legend-card">
+          <div class="legend-mobile-header">
+            <span class="curve-title">Legend</span>
+            <button id="btn-close-legend" class="card-close-btn" type="button" aria-label="Close legend">&times;</button>
+          </div>
+          <div id="legend-card"></div>
+        </div>
 
-        <div id="loading-overlay" class="loading-overlay">Loading site_data.json…</div>
+        <!-- Mobile Bottom Dock (hidden on desktop) -->
+        <div id="mobile-dock" class="mobile-dock" aria-label="Mobile map controls">
+          <div id="mobile-scrubber-row" class="mobile-scrubber-row">
+            <button id="btn-mobile-play" class="btn btn-primary btn-sm" type="button">Play</button>
+            <input id="slider-mobile-gen" type="range" min="0" max="1" step="1" value="1" aria-label="Spread generation" />
+            <span id="mobile-gen-badge" class="mobile-gen-badge">Gen 0/0 · +0</span>
+          </div>
+          <div class="mobile-dock-bar">
+            <div class="segmented mobile-mode-seg" role="group" aria-label="Map tap mode">
+              <button type="button" id="btn-mobile-mode-inspect" class="active" data-mode="inspect">Inspect</button>
+              <button type="button" id="btn-mobile-mode-infect" data-mode="infect">Infect</button>
+              <button type="button" id="btn-mobile-mode-add" data-mode="add">Add</button>
+            </div>
+            <button id="btn-toggle-curve" class="btn mobile-sheet-btn" type="button" aria-expanded="false">Chart</button>
+            <button id="btn-toggle-legend" class="btn mobile-sheet-btn" type="button" aria-expanded="false">Legend</button>
+          </div>
+        </div>
+
+        <div id="loading-overlay" class="loading-overlay">Loading site data…</div>
       </main>
     </div>
   </div>

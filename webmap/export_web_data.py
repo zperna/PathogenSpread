@@ -274,14 +274,44 @@ def main():
     }
 
     OUT_DIR.mkdir(exist_ok=True)
+    sites_dir = OUT_DIR / "sites"
+    sites_dir.mkdir(exist_ok=True)
+
     site_path = OUT_DIR / "site_data.json"
     ref_path = OUT_DIR / "python_reference.json"
+    meta_path = OUT_DIR / "meta.json"
+
     with open(site_path, "w") as f:
         json.dump(site_data, f, separators=(",", ":"))
     with open(ref_path, "w") as f:
         json.dump(reference, f, separators=(",", ":"))
+
+    site_files = {}
+    for site_name, site_entry in sites.items():
+        per_site_path = sites_dir / f"{site_name}.json"
+        with open(per_site_path, "w") as f:
+            json.dump(site_entry, f, separators=(",", ":"))
+        site_files[site_name] = f"sites/{site_name}.json"
+    if (OUT_DIR / "site_eugene.json").exists():
+        site_files["site_eugene"] = "site_eugene.json"
+
+    meta_payload = {
+        "format_version": site_data["format_version"],
+        "caveat": site_data["caveat"],
+        "pathogens": site_data["pathogens"],
+        "species": site_data["species"],
+        "tree_surfaces": site_data["tree_surfaces"],
+        "grid_surfaces": site_data["grid_surfaces"],
+        "grid_encoding": site_data["grid_encoding"],
+        "nlcd_legend": site_data["nlcd_legend"],
+        "site_files": site_files,
+    }
+    with open(meta_path, "w") as f:
+        json.dump(meta_payload, f, separators=(",", ":"))
+
     print(f"Wrote {site_path.relative_to(PROJECT_ROOT)} ({site_path.stat().st_size / 1e6:.2f} MB)")
     print(f"Wrote {ref_path.relative_to(PROJECT_ROOT)} ({ref_path.stat().st_size / 1e6:.2f} MB)")
+    print(f"Wrote {meta_path.relative_to(PROJECT_ROOT)} ({meta_path.stat().st_size / 1e3:.1f} KB) + {len(sites)} per-site files")
 
 
 if __name__ == "__main__":

@@ -34,7 +34,7 @@ jobs:
 
       - name: Stage static web map assets
         run: |
-          mkdir -p _site
+          mkdir -p _site/sites
           cp \
             webmap/index.html \
             webmap/styles.css \
@@ -42,9 +42,10 @@ jobs:
             webmap/engine.js \
             webmap/crs.js \
             webmap/raster.js \
-            webmap/site_data.json \
+            webmap/meta.json \
             webmap/site_eugene.json \
             _site/
+          cp webmap/sites/*.json _site/sites/
           touch _site/.nojekyll
 
       - name: Configure Pages

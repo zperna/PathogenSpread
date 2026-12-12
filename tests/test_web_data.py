@@ -151,3 +151,31 @@ def test_site_eugene_merges_known_cases_across_sites():
     assert len(by_pathogen["anthracnose"]["id"]) == 2
     assert len(by_pathogen["phytophthora"]["id"]) == 1
     assert by_pathogen["emerald_ash_borer"]["id"] == []
+
+
+def test_split_meta_and_site_files_match_site_data(site_data):
+    """meta.json + sites/<name>.json must match site_data.json identically."""
+    with open(WEBMAP / "meta.json") as f:
+        meta = json.load(f)
+
+    for key in (
+        "format_version",
+        "caveat",
+        "pathogens",
+        "species",
+        "tree_surfaces",
+        "grid_surfaces",
+        "grid_encoding",
+        "nlcd_legend",
+    ):
+        assert meta[key] == site_data[key], key
+
+    site_files = meta["site_files"]
+    assert "site_eugene" in site_files
+    assert (WEBMAP / site_files["site_eugene"]).exists()
+    for site_name in ALL_SITES:
+        assert site_name in site_files
+        per_site_path = WEBMAP / site_files[site_name]
+        assert per_site_path.exists()
+        with open(per_site_path) as f:
+            assert json.load(f) == site_data["sites"][site_name], site_name
