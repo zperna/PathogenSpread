@@ -13,6 +13,7 @@ import {
   decodeSiteGrids,
   dispersalKernel,
   sampleGridAtPoint,
+  scoreNlcdGrid,
   simulateSpread,
 } from "./engine.js";
 import { latLonToLocal, localToLatLon, siteBoundsLatLon } from "./crs.js";
@@ -268,10 +269,15 @@ test("zero_sources_returns_zero_risk_and_empty_log", () => {
 test("nSteps_limits_generations", () => {
   const site = siteData.sites.site_anthracnose;
   const config = siteData.pathogens.anthracnose;
+  const refLog = reference.sites.site_anthracnose.log;
   const sim = simulateSpread(site, config, siteData.species, { nSteps: 2 });
   assert(sim.log.length === 2, `expected 2 generations, got ${sim.log.length}`);
   assert(sim.summary.generations_run === 2, "expected generations_run === 2");
-  assert(sim.summary.n_newly_infected === 11 + 7, `expected 18 newly infected after 2 steps, got ${sim.summary.n_newly_infected}`);
+  const expectedAfterTwo = refLog[0].n_new + refLog[1].n_new;
+  assert(
+    sim.summary.n_newly_infected === expectedAfterTwo,
+    `expected ${expectedAfterTwo} newly infected after 2 steps, got ${sim.summary.n_newly_infected}`
+  );
 });
 
 // 7. Missing spread_step (emerald_ash_borer) throws unless overridden
@@ -439,6 +445,28 @@ test("split_meta_and_per_site_files_match_site_data", () => {
   for (const siteName of ALL_SITES) {
     assert(metaData.site_files[siteName] === `sites/${siteName}.json`, `meta missing ${siteName}`);
   }
+});
+
+// 13. Per-pathogen land_cover_scores dynamically re-score NLCD on pathogen switches
+test("per_pathogen_nlcd_scoring_updates_env_match", () => {
+  const site = siteData.sites.site_anthracnose;
+  const grids = decodeSiteGrids(site, siteData.grid_surfaces);
+  const anthCfg = siteData.pathogens.anthracnose;
+  const rrrCfg = { ...anthCfg, land_cover_scores: siteData.pathogens.red_ring_rot.land_cover_scores };
+
+  const anthLc = scoreNlcdGrid(grids.nlcd, anthCfg.land_cover_scores);
+  const rrrLc = scoreNlcdGrid(grids.nlcd, rrrCfg.land_cover_scores);
+  assert(anthLc.length === grids.nlcd.length && rrrLc.length === grids.nlcd.length, "NLCD length mismatch");
+
+  const rAnth = computeRisk(site, anthCfg, siteData.species, { decodedGrids: grids });
+  const rRrr = computeRisk(site, rrrCfg, siteData.species, { decodedGrids: grids });
+  let meanAnth = 0;
+  let meanRrr = 0;
+  for (let i = 0; i < rAnth.environmental_match.length; i++) {
+    meanAnth += rAnth.environmental_match[i];
+    meanRrr += rRrr.environmental_match[i];
+  }
+  assert(meanAnth > meanRrr, "anthracnose urban/deciduous land_cover_scores must score higher than red_ring_rot at site_anthracnose");
 });
 
 let passed = 0;

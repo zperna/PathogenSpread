@@ -98,6 +98,27 @@ PATHOGENS = {
             "land_cover": 0.7,
             "wetness": 0.3,
         },
+        # Per-pathogen NLCD 2016 suitability (domain-judgment placeholder).
+        # Oregon ash favors woody wetlands and riparian deciduous stands;
+        # green ash is widely planted along developed streets and parks.
+        # Evergreen conifer stands are non-host habitat.
+        "land_cover_scores": {
+            11: 0.0,
+            21: 0.65,
+            22: 0.55,
+            23: 0.35,
+            24: 0.15,
+            31: 0.05,
+            41: 0.8,
+            42: 0.15,
+            43: 0.65,
+            52: 0.35,
+            71: 0.2,
+            81: 0.15,
+            82: 0.1,
+            90: 0.95,
+            95: 0.45,
+        },
         "stress_multiplier": 1.3,
     },
     "phytophthora": {
@@ -139,6 +160,26 @@ PATHOGENS = {
             "wetness": 0.25,
             "land_cover": 0.2,
         },
+        # Per-pathogen NLCD 2016 suitability (domain-judgment placeholder).
+        # Broad host range across woody wetlands and deciduous, evergreen,
+        # and mixed forest; wet woody habitat scores highest.
+        "land_cover_scores": {
+            11: 0.0,
+            21: 0.4,
+            22: 0.3,
+            23: 0.15,
+            24: 0.05,
+            31: 0.1,
+            41: 0.8,
+            42: 0.75,
+            43: 0.85,
+            52: 0.45,
+            71: 0.3,
+            81: 0.25,
+            82: 0.2,
+            90: 0.95,
+            95: 0.6,
+        },
         "stress_multiplier": 1.5,
     },
     "anthracnose": {
@@ -156,12 +197,10 @@ PATHOGENS = {
             "temp_weight": 0.3,
             "moisture_weight": 0.7,   # cool wet spring conditions
         },
-        # This is lower than red_ring_rot's value. The anthracnose
-        # single-step hazards at site_anthracnose top out near 0.086, where
-        # environmental_match is low. red_ring_rot tops out at 0.21. This
-        # value is about p70 of the nonzero hazard. It gives about 10
-        # first-generation promotions. See the design note.
-        "spread_step": {"promotion_threshold": 0.035, "step_label": "generation"},
+        # Set near p70 of the nonzero single-step hazard at site_anthracnose
+        # (peak 0.187 after per-pathogen NLCD scoring). See
+        # docs/notes/per_pathogen_land_cover.md.
+        "spread_step": {"promotion_threshold": 0.046, "step_label": "generation"},
         # Wind and rain splash move spores from canopy to canopy over a
         # short range (200 m). land_cover (host canopy density) is the main
         # driver that spread needs to move through. Wetness (TWI, see
@@ -178,6 +217,27 @@ PATHOGENS = {
         "spatial_weights": {
             "land_cover": 0.6,
             "wetness": 0.4,
+        },
+        # Per-pathogen NLCD 2016 suitability (domain-judgment placeholder).
+        # Hosts (sycamore, dogwood, maple, oak) are deciduous and abundant
+        # in Eugene parks and residential developed classes; evergreen
+        # conifer forest is non-host canopy.
+        "land_cover_scores": {
+            11: 0.0,
+            21: 0.75,
+            22: 0.65,
+            23: 0.45,
+            24: 0.2,
+            31: 0.1,
+            41: 0.95,
+            42: 0.25,
+            43: 0.8,
+            52: 0.4,
+            71: 0.25,
+            81: 0.2,
+            82: 0.15,
+            90: 0.75,
+            95: 0.3,
         },
         "stress_multiplier": 1.2,
     },
@@ -214,6 +274,26 @@ PATHOGENS = {
             "exposure": 0.35,
             "moisture": 0.15,
             "temp": 0.05,
+        },
+        # Per-pathogen NLCD 2016 suitability (domain-judgment placeholder).
+        # Hosts (Douglas-fir, western hemlock, pine) are evergreen conifers;
+        # evergreen and mixed forests score highest and deciduous forest low.
+        "land_cover_scores": {
+            11: 0.0,
+            21: 0.35,
+            22: 0.25,
+            23: 0.15,
+            24: 0.05,
+            31: 0.1,
+            41: 0.25,
+            42: 0.95,
+            43: 0.75,
+            52: 0.3,
+            71: 0.2,
+            81: 0.15,
+            82: 0.1,
+            90: 0.45,
+            95: 0.2,
         },
         "stress_multiplier": 1.4,   # wounds and prior damage are the real entry point
         # About p70 of the nonzero single-step hazard at data/site (peak

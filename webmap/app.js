@@ -8,7 +8,10 @@ import {
   WIND_MODES,
   computeRisk,
   decodeSiteGrids,
+  sampleGridAtPoint,
   sampleSurfacesAtPoint,
+  scoreNlcdCode,
+  scoreNlcdGrid,
   simulateSpread,
 } from "./engine.js";
 import { latLonToLocal, localToLatLon, siteBoundsLatLon } from "./crs.js";
@@ -110,7 +113,7 @@ const state = {
   addedTrees: [], // [{id, x, y, species, dbh_in}]
   nextAddedId: 1,
   params: {
-    promotion_threshold: 0.035,
+    promotion_threshold: 0.046,
     max_dispersal_distance_m: 200,
     decay_rate: 0.02,
     windEnabled: true,
@@ -740,11 +743,18 @@ function updateRasterOverlay() {
   }
 
   const site = rawSite();
-  const cacheKey = `${state.siteName}:${key}`;
+  const isPerPathogenLc = key === "land_cover" && Boolean(basePathogen().land_cover_scores);
+  const cacheKey = isPerPathogenLc
+    ? `${state.siteName}:${key}:${state.pathogenKey}`
+    : `${state.siteName}:${key}`;
   let dataUrl = rasterUrlCache.get(cacheKey);
   if (!dataUrl) {
     const grids = getDecodedGrids(state.siteName);
-    dataUrl = renderGridToDataUrl(key, grids[key], site.grid.n_rows, site.grid.n_cols);
+    const gridData =
+      isPerPathogenLc && grids.nlcd
+        ? scoreNlcdGrid(grids.nlcd, basePathogen().land_cover_scores)
+        : grids[key];
+    dataUrl = renderGridToDataUrl(key, gridData, site.grid.n_rows, site.grid.n_cols);
     rasterUrlCache.set(cacheKey, dataUrl);
   }
 
@@ -970,6 +980,7 @@ function updateScrubberText() {
 
 function getTreeInfo(idx, isAdded) {
   const site = rawSite();
+  const lcScores = basePathogen().land_cover_scores;
   if (!isAdded) {
     const t = site.trees;
     let surfaces;
@@ -985,6 +996,15 @@ function getTreeInfo(idx, isAdded) {
       surfaces = sampleSurfacesAtPoint(grids, site.grid, t.x[idx], t.y[idx], state.siteData.tree_surfaces);
       surfaceSource = `${site.grid.resolution_m} m grid`;
     }
+    if (lcScores) {
+      const grids = getDecodedGrids(state.siteName);
+      if (grids.nlcd) {
+        surfaces.land_cover = scoreNlcdCode(
+          sampleGridAtPoint(grids.nlcd, site.grid, t.x[idx], t.y[idx]),
+          lcScores
+        );
+      }
+    }
     return {
       id: t.id[idx],
       x: t.x[idx],
@@ -998,6 +1018,12 @@ function getTreeInfo(idx, isAdded) {
   const tree = state.addedTrees[idx - site.trees.id.length];
   const grids = getDecodedGrids(state.siteName);
   const surfaces = sampleSurfacesAtPoint(grids, site.grid, tree.x, tree.y, state.siteData.tree_surfaces);
+  if (lcScores && grids.nlcd) {
+    surfaces.land_cover = scoreNlcdCode(
+      sampleGridAtPoint(grids.nlcd, site.grid, tree.x, tree.y),
+      lcScores
+    );
+  }
   return {
     id: tree.id,
     x: tree.x,
@@ -1132,7 +1158,7 @@ function handleMapClick(ev) {
     return;
   }
 
-  const hit = treeCanvasLayer.findTreeAtPoint(ev.containerPoint, 11);
+  const hit = treeCanvasLayer.findTreeAtPoint(ev.containerPoint);
   if (!hit) return;
 
   if (state.clickMode === "infect") {
@@ -1253,7 +1279,8 @@ function renderLegend() {
   const rasterLegend = getRasterLegend(
     state.overlayKey,
     state.siteData.nlcd_legend,
-    state.overlayKey === "nlcd" ? getPresentNlcdCodes(state.siteName) : null
+    state.overlayKey === "nlcd" ? getPresentNlcdCodes(state.siteName) : null,
+    basePathogen().land_cover_scores ?? null
   );
   if (rasterLegend) {
     if (rasterLegend.type === "gradient") {
@@ -1504,6 +1531,9 @@ function wireEvents() {
     state.pathogenKey = el.selectPathogen.value;
     loadDefaultParamsForCurrentSelection();
     renderKnownCaseMarkers();
+    if (state.overlayKey === "land_cover" || state.overlayKey === "nlcd") {
+      updateRasterOverlay();
+    }
     recomputeAndRender(true);
   });
 

@@ -213,6 +213,40 @@ function clamp01(value) {
   return value;
 }
 
+/**
+ * Look up a single NLCD uint8 code in a pathogen's land_cover_scores map.
+ */
+export function scoreNlcdCode(code, landCoverScores) {
+  if (!landCoverScores) return 0.0;
+  const raw = landCoverScores[code] ?? landCoverScores[String(code)];
+  if (raw === undefined || raw === null) return 0.0;
+  return clamp01(Number(raw));
+}
+
+function buildNlcdLut(landCoverScores) {
+  const lut = new Float32Array(256);
+  for (const [k, v] of Object.entries(landCoverScores)) {
+    const code = Number(k);
+    if (code >= 0 && code < 256) {
+      lut[code] = clamp01(Number(v));
+    }
+  }
+  return lut;
+}
+
+/**
+ * Score a raw uint8 NLCD grid into a 0-1 Float32Array using a pathogen's
+ * land_cover_scores dictionary.
+ */
+export function scoreNlcdGrid(nlcdGrid, landCoverScores) {
+  const lut = landCoverScores ? buildNlcdLut(landCoverScores) : new Float32Array(256);
+  const out = new Float32Array(nlcdGrid.length);
+  for (let i = 0; i < nlcdGrid.length; i++) {
+    out[i] = lut[nlcdGrid[i]];
+  }
+  return out;
+}
+
 function resolveSpeciesKey(speciesValue, speciesList) {
   if (typeof speciesValue === "number") {
     return speciesList[speciesValue];
@@ -230,6 +264,9 @@ function resolveNeededGrids(site, pathogenConfig, decodedGrids) {
     if (site.grids && site.grids[name] !== undefined) {
       grids[name] = decodeScoredGrid(site, name);
     }
+  }
+  if (pathogenConfig.land_cover_scores && site.grids && site.grids.nlcd !== undefined) {
+    grids.nlcd = decodeUint8Grid(site.grids.nlcd, site.grid.n_rows, site.grid.n_cols);
   }
   return grids;
 }
@@ -303,13 +340,26 @@ function prepareRunState(site, pathogenConfig, speciesList, options = {}) {
 
   // Resolve present weighted surfaces once for existing columnar trees.
   const weights = pathogenConfig.spatial_weights ?? {};
+  const lcScores = pathogenConfig.land_cover_scores ?? null;
   const hasPresampled = Boolean(trees.surfaces);
   const existingWeightedSurfaces = [];
   let existingWeightSum = 0.0;
   let sharedGrids = null;
 
+  let nlcdGrid = options.decodedGrids?.nlcd ?? null;
+  if (!nlcdGrid && lcScores && weights.land_cover !== undefined && site.grids?.nlcd !== undefined) {
+    nlcdGrid = decodeUint8Grid(site.grids.nlcd, site.grid.n_rows, site.grid.n_cols);
+  }
+  const lcLut = lcScores && nlcdGrid ? buildNlcdLut(lcScores) : null;
+  let dynamicLandCoverWeight = 0.0;
+
   if (hasPresampled) {
     for (const [name, weight] of Object.entries(weights)) {
+      if (name === "land_cover" && lcLut) {
+        dynamicLandCoverWeight = weight;
+        existingWeightSum += weight;
+        continue;
+      }
       const col = trees.surfaces[name];
       if (col !== undefined) {
         existingWeightedSurfaces.push([col, weight]);
@@ -318,7 +368,15 @@ function prepareRunState(site, pathogenConfig, speciesList, options = {}) {
     }
   } else {
     sharedGrids = resolveNeededGrids(site, pathogenConfig, options.decodedGrids);
+    if (!nlcdGrid && sharedGrids.nlcd) {
+      nlcdGrid = sharedGrids.nlcd;
+    }
     for (const [name, weight] of Object.entries(weights)) {
+      if (name === "land_cover" && lcLut) {
+        dynamicLandCoverWeight = weight;
+        existingWeightSum += weight;
+        continue;
+      }
       const grid = sharedGrids[name];
       if (grid !== undefined) {
         existingWeightedSurfaces.push([grid, weight]);
@@ -344,21 +402,27 @@ function prepareRunState(site, pathogenConfig, speciesList, options = {}) {
 
     if (existingWeightSum > 0.0) {
       let sum = 0.0;
-      if (hasPresampled) {
-        for (let k = 0; k < existingWeightedSurfaces.length; k++) {
-          sum += existingWeightedSurfaces[k][0][i] * existingWeightedSurfaces[k][1];
-        }
-      } else {
+      let cellIdx = -1;
+      if (!hasPresampled || dynamicLandCoverWeight > 0.0) {
         let col = Math.floor(tx / gridRes);
         let row = Math.floor(ty / gridRes);
         if (col < 0) col = 0;
         else if (col >= gridCols) col = gridCols - 1;
         if (row < 0) row = 0;
         else if (row >= gridRows) row = gridRows - 1;
-        const cellIdx = row * gridCols + col;
+        cellIdx = row * gridCols + col;
+      }
+      if (hasPresampled) {
+        for (let k = 0; k < existingWeightedSurfaces.length; k++) {
+          sum += existingWeightedSurfaces[k][0][i] * existingWeightedSurfaces[k][1];
+        }
+      } else {
         for (let k = 0; k < existingWeightedSurfaces.length; k++) {
           sum += existingWeightedSurfaces[k][0][cellIdx] * existingWeightedSurfaces[k][1];
         }
+      }
+      if (dynamicLandCoverWeight > 0.0) {
+        sum += lcLut[nlcdGrid[cellIdx]] * dynamicLandCoverWeight;
       }
       envMatch[i] = sum / existingWeightSum;
     } else {
@@ -387,6 +451,9 @@ function prepareRunState(site, pathogenConfig, speciesList, options = {}) {
         envMatch[idx] = computeEnvironmentalMatch(pathogenConfig, tree.surfaces);
       } else {
         const sampled = sampleSurfacesAtPoint(grids, gridMeta, tree.x, tree.y, weightedGridNames);
+        if (lcLut && weights.land_cover !== undefined) {
+          sampled.land_cover = lcLut[sampleGridAtPoint(nlcdGrid, gridMeta, tree.x, tree.y)];
+        }
         envMatch[idx] = computeEnvironmentalMatch(pathogenConfig, sampled);
       }
 

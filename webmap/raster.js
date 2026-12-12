@@ -25,8 +25,8 @@ export const NLCD_COLORS = {
 const SURFACE_RAMPS = {
   land_cover: {
     label: "Land cover suitability (0–1)",
-    lowLabel: "0.0 (developed / water)",
-    highLabel: "1.0 (dense forest)",
+    lowLabel: "0.0 (unsuitable)",
+    highLabel: "1.0 (ideal host cover)",
     stops: [
       [0.0, [245, 240, 225]],
       [0.35, [202, 224, 180]],
@@ -172,7 +172,7 @@ export function renderGridToDataUrl(layerKey, gridArray, nRows, nCols) {
 /**
  * Describe a legend for the currently active raster overlay.
  */
-export function getRasterLegend(layerKey, nlcdLegend, presentNlcdCodes = null) {
+export function getRasterLegend(layerKey, nlcdLegend, presentNlcdCodes = null, landCoverScores = null) {
   if (!layerKey || layerKey === "none") return null;
   if (layerKey === "hillshade") {
     return {
@@ -193,9 +193,11 @@ export function getRasterLegend(layerKey, nlcdLegend, presentNlcdCodes = null) {
       entries: codes.map((code) => {
         const rgb = NLCD_COLORS[code] ?? [160, 160, 160];
         const info = nlcdLegend?.[String(code)];
+        const score =
+          landCoverScores?.[code] ?? landCoverScores?.[String(code)] ?? info?.score;
         return {
           color: `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`,
-          name: info ? `${info.name} (${info.score})` : `Class ${code}`,
+          name: info ? `${info.name} (${score})` : `Class ${code}`,
         };
       }),
     };

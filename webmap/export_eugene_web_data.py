@@ -27,7 +27,7 @@ from export_web_data import GRID_SURFACES, hillshade  # noqa: E402
 from pathogens import PATHOGENS  # noqa: E402
 from run_real_site_tree_spread import RUNS, load_wind  # noqa: E402
 from shapefile_reader import read_point_shapefile  # noqa: E402
-from spatial_inputs import load_known_cases, load_site_grid  # noqa: E402
+from spatial_inputs import load_known_cases, load_site_grid, score_land_cover_for_pathogen  # noqa: E402
 from species_crosswalk import to_engine_species  # noqa: E402
 
 DATA_ROOT = PROJECT_ROOT / "data"
@@ -114,6 +114,7 @@ def main():
 
     # Encode grids (uint8 for nlcd & hillshade, uint16 normalized for 5 scored surfaces)
     landcover_codes = np.load(EUGENE_DIR / "landcover.npy")
+    default_land_cover = score_land_cover_for_pathogen(landcover_codes, PATHOGENS["anthracnose"])
     slope = np.load(EUGENE_DIR / "slope_degrees.npy").astype(float)
     aspect = np.load(EUGENE_DIR / "aspect_degrees.npy").astype(float)
     grids = {
@@ -121,7 +122,8 @@ def main():
         "hillshade": _b64_uint8(hillshade(slope, aspect)),
     }
     for name in GRID_SURFACES:
-        grids[name] = _b64_uint16_norm(environment[name])
+        surface_grid = default_land_cover if name == "land_cover" else environment[name]
+        grids[name] = _b64_uint16_norm(surface_grid)
 
     site_entry = {
         "format_version": 1,

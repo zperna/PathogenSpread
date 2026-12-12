@@ -112,11 +112,11 @@ def test_port_rules_match_python_reference(site_data, reference, site_name):
 
 
 def test_reference_matches_recorded_runner_results(reference):
-    """Counts from docs/summaries/test_suite_and_review_2026_11_09.md and site_redringrot_2 export."""
+    """Counts from docs/notes/per_pathogen_land_cover.md (2026-12-12)."""
     expected = {
         "site": 5,
-        "site_redringrot_2": 644,
-        "site_anthracnose": 27,
+        "site_redringrot_2": 647,
+        "site_anthracnose": 86,
         "site_phytophthora": 0,
     }
     for site_name, n_new in expected.items():

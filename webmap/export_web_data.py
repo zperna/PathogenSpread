@@ -28,7 +28,7 @@ sys.path.insert(0, str(PROJECT_ROOT / "PathogenPy"))
 from pathogens import PATHOGENS  # noqa: E402
 from run_real_site_tree_spread import RUNS, load_wind  # noqa: E402
 from site_tree_inventory import build_host_inventory  # noqa: E402
-from spatial_inputs import NLCD_SCORE_MAP, load_site_grid  # noqa: E402
+from spatial_inputs import NLCD_SCORE_MAP, load_site_grid, score_land_cover_for_pathogen  # noqa: E402
 from spread_engine import _sample_grid_at_points, compute_risk  # noqa: E402
 from spread_simulation import simulate_spread  # noqa: E402
 
@@ -116,6 +116,9 @@ def build_site(site_name, pathogen_key, species_index):
     inventory = build_host_inventory(site_dir, write_cache=False)
     environment = load_site_grid(site_dir)
     wind = load_wind(site_dir)
+    pathogen_config = PATHOGENS[pathogen_key]
+    landcover_codes = np.load(site_dir / "landcover.npy")
+    pathogen_land_cover = score_land_cover_for_pathogen(landcover_codes, pathogen_config)
 
     origin_x = meta["origin_x"]
     origin_y = meta["origin_y"]
@@ -141,12 +144,12 @@ def build_site(site_name, pathogen_key, species_index):
         "surfaces": {},
     }
     for name in TREE_SURFACES:
+        surface_grid = pathogen_land_cover if name == "land_cover" else environment[name]
         samples = _sample_grid_at_points(
-            environment[name], environment["resolution_m"], host_xy_abs, origin_x, origin_y
+            surface_grid, environment["resolution_m"], host_xy_abs, origin_x, origin_y
         )
         trees["surfaces"][name] = _float_list(samples, SURFACE_DECIMALS)
 
-    landcover_codes = np.load(site_dir / "landcover.npy")
     slope = np.load(site_dir / "slope_degrees.npy").astype(float)
     aspect = np.load(site_dir / "aspect_degrees.npy").astype(float)
     grids = {
@@ -154,7 +157,8 @@ def build_site(site_name, pathogen_key, species_index):
         "hillshade": _b64_uint8(hillshade(slope, aspect)),
     }
     for name in GRID_SURFACES:
-        grids[name] = _b64_float32(environment[name])
+        surface_grid = pathogen_land_cover if name == "land_cover" else environment[name]
+        grids[name] = _b64_float32(surface_grid)
 
     site_entry = {
         "name": site_name,

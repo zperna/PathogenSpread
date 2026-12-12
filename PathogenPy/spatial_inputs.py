@@ -104,8 +104,19 @@ def score_categorical_surface(categorical_raster, score_map, default=0.0):
     raster = np.asarray(categorical_raster)
     scored = np.full(raster.shape, default, dtype=float)
     for category, score in score_map.items():
-        scored[raster == category] = score
+        scored[raster == int(category)] = float(score)
     return normalize_surface(scored, 0.0, 1.0)
+
+
+def score_land_cover_for_pathogen(nlcd_codes, pathogen_config=None, default_map=NLCD_SCORE_MAP):
+    """Score an NLCD code array using a pathogen's land_cover_scores map,
+    falling back to NLCD_SCORE_MAP when the config does not define one."""
+    score_map = None
+    if pathogen_config is not None:
+        score_map = pathogen_config.get("land_cover_scores")
+    if not score_map:
+        score_map = default_map
+    return score_categorical_surface(nlcd_codes, score_map)
 
 
 def load_raster(path):
@@ -282,6 +293,7 @@ def load_site_grid(data_dir):
         "origin_x": meta["origin_x"],
         "origin_y": meta["origin_y"],
         "land_cover": land_cover,
+        "nlcd_codes": landcover_codes,
         "soil": soil,
         "terrain": terrain,
         "wetness": wetness,

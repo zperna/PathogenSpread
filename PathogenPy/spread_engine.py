@@ -84,6 +84,15 @@ def _sample_grid_at_points(grid, resolution_m, xy, origin_x=0.0, origin_y=0.0):
     return grid[row, col]
 
 
+def _map_nlcd_codes(codes, score_map):
+    """Vectorized mapping of NLCD integer codes to 0-1 pathogen suitability scores."""
+    arr = np.asarray(codes)
+    scored = np.zeros(arr.shape, dtype=float)
+    for code, score in score_map.items():
+        scored[arr == int(code)] = float(score)
+    return np.clip(scored, 0.0, 1.0)
+
+
 def _combine_spatial_environment(pathogen_config: dict, environment: dict, target_xy: np.ndarray):
     """Combine several raster-derived suitability surfaces into one score."""
     triggers = pathogen_config.get("spatial_weights")
@@ -92,14 +101,21 @@ def _combine_spatial_environment(pathogen_config: dict, environment: dict, targe
 
     origin_x = environment.get("origin_x", 0.0)
     origin_y = environment.get("origin_y", 0.0)
+    land_cover_scores = pathogen_config.get("land_cover_scores")
 
     weighted_values = []
     total_weight = 0.0
     for surface_name, weight in triggers.items():
-        if surface_name not in environment:
+        if surface_name == "land_cover" and land_cover_scores and "nlcd_codes" in environment:
+            codes = _sample_grid_at_points(
+                environment["nlcd_codes"], environment["resolution_m"], target_xy, origin_x, origin_y
+            )
+            values = _map_nlcd_codes(codes, land_cover_scores)
+        elif surface_name in environment:
+            surface = environment[surface_name]
+            values = _sample_grid_at_points(surface, environment["resolution_m"], target_xy, origin_x, origin_y)
+        else:
             continue
-        surface = environment[surface_name]
-        values = _sample_grid_at_points(surface, environment["resolution_m"], target_xy, origin_x, origin_y)
         weighted_values.append(values * weight)
         total_weight += weight
 
