@@ -153,7 +153,7 @@ export function latLonToLocal(gridMeta, latDeg, lonDeg) {
 }
 
 /**
- * Return [[swLat, swLon], [neLat, neLon]] Leaflet bounds for a site's grid AOI.
+ * Return [[swLat, swLon], [neLat, neLon]] bounds for a site's grid AOI.
  */
 export function siteBoundsLatLon(gridMeta) {
   const widthM = gridMeta.n_cols * gridMeta.resolution_m;
@@ -161,4 +161,56 @@ export function siteBoundsLatLon(gridMeta) {
   const sw = localToLatLon(gridMeta, 0, 0);
   const ne = localToLatLon(gridMeta, widthM, heightM);
   return [sw, ne];
+}
+
+/**
+ * Convert site-local metres (x, y) to MapLibre / GeoJSON [lonDeg, latDeg].
+ */
+export function localToLonLat(gridMeta, x, y) {
+  const [lat, lon] = localToLatLon(gridMeta, x, y);
+  return [lon, lat];
+}
+
+/**
+ * Return [[swLon, swLat], [neLon, neLat]] MapLibre fitBounds box for a site AOI.
+ */
+export function siteBoundsLonLat(gridMeta) {
+  const widthM = gridMeta.n_cols * gridMeta.resolution_m;
+  const heightM = gridMeta.n_rows * gridMeta.resolution_m;
+  const sw = localToLonLat(gridMeta, 0, 0);
+  const ne = localToLonLat(gridMeta, widthM, heightM);
+  return [sw, ne];
+}
+
+/**
+ * Return the 4 exact AOI corners in MapLibre image-source order:
+ * [topLeft(NW), topRight(NE), bottomRight(SE), bottomLeft(SW)] as [lon, lat].
+ */
+export function siteImageCornersLonLat(gridMeta) {
+  const widthM = gridMeta.n_cols * gridMeta.resolution_m;
+  const heightM = gridMeta.n_rows * gridMeta.resolution_m;
+  return [
+    localToLonLat(gridMeta, 0, heightM),
+    localToLonLat(gridMeta, widthM, heightM),
+    localToLonLat(gridMeta, widthM, 0),
+    localToLonLat(gridMeta, 0, 0),
+  ];
+}
+
+/**
+ * Generate a closed GeoJSON [lon, lat] ring approximating a circle of radiusM
+ * in local UTM metres centered at (cx, cy).
+ */
+export function utmCircleRingLonLat(gridMeta, cx, cy, radiusM, segments = 64) {
+  const ring = new Array(segments + 1);
+  for (let i = 0; i < segments; i++) {
+    const theta = (i / segments) * Math.PI * 2;
+    ring[i] = localToLonLat(
+      gridMeta,
+      cx + radiusM * Math.cos(theta),
+      cy + radiusM * Math.sin(theta)
+    );
+  }
+  ring[segments] = ring[0];
+  return ring;
 }

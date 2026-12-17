@@ -43,9 +43,9 @@ These features use the engine:
   trajectory, not a forecast.
 - **Tree point export.** This writes the per-tree results and known cases
   as point shapefiles. You can use them directly in ArcGIS Pro.
-- **Interactive web map (`webmap/`).** A static Leaflet app runs the same
+- **Interactive web map (`webmap/`).** A static MapLibre GL JS app runs the same
   spread math in the browser (`webmap/engine.js`). Users can switch between
-  all of Eugene (45,570 host trees at 30 m) and the three 2 km detail sites
+  all of Eugene (45,570 host trees at 30 m) and the 2 km detail sites
   (10 m), click trees to infect them, add session-only field trees, and adjust
   dispersal and wind parameters live.
   Live site (once GitHub Pages is enabled):
@@ -101,7 +101,7 @@ data/                    Flat, CRS-free exported site data (tracked in git)
   site_eugene/             Eugene-wide 30 m grids (USGS 3DEP, NLCD 2016, SSURGO)
   POS_Trees_Master/        City of Eugene POS tree layer (point shapefile)
 
-webmap/                  Static Leaflet web map (deployed via GitHub Pages)
+webmap/                  Static MapLibre GL JS web map (deployed via GitHub Pages)
   index.html, styles.css, app.js, engine.js, crs.js, raster.js
   site_data.json           3 detail sites (10 m) + pathogen configs
   site_eugene.json         All 45,570 Eugene host trees + 30 m grids

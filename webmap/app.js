@@ -1,6 +1,6 @@
 /**
- * Interactive Leaflet web map for PathogenSpread.
- * Runs engine.js live in the browser against site_data.json and lazy-loaded
+ * Interactive MapLibre GL JS web map for PathogenSpread.
+ * Runs engine.js live in the browser against split site JSONs and
  * site_eugene.json (all 45,570 Eugene host trees at 30 m).
  */
 
@@ -14,7 +14,13 @@ import {
   scoreNlcdGrid,
   simulateSpread,
 } from "./engine.js";
-import { latLonToLocal, localToLatLon, siteBoundsLatLon } from "./crs.js";
+import {
+  latLonToLocal,
+  localToLonLat,
+  siteBoundsLonLat,
+  siteImageCornersLonLat,
+  utmCircleRingLonLat,
+} from "./crs.js";
 import { getRasterLegend, renderGridToDataUrl } from "./raster.js";
 
 const SITE_ORDER = [
@@ -35,50 +41,46 @@ const SITE_LABELS = {
 
 const EAB_DEFAULT_THRESHOLD = 0.05;
 
+function makeRasterStyle(url, attribution, maxzoom = 19) {
+  return {
+    version: 8,
+    sources: {
+      "basemap-raster": {
+        type: "raster",
+        tiles: [url],
+        tileSize: 256,
+        maxzoom,
+        attribution,
+      },
+    },
+    layers: [
+      {
+        id: "basemap-raster-layer",
+        type: "raster",
+        source: "basemap-raster",
+      },
+    ],
+  };
+}
+
 const BASEMAPS = {
-  esri_topo: {
-    layers: [
-      {
-        url: "https://services.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}",
-        attribution: "Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ, USGS, Intermap, iPC, NRCAN, METI, TomTom",
-        maxZoom: 19,
-      },
-    ],
-  },
-  esri_gray: {
-    layers: [
-      {
-        url: "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
-        attribution: "Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ",
-        maxNativeZoom: 16,
-        maxZoom: 19,
-      },
-      {
-        url: "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
-        maxNativeZoom: 16,
-        maxZoom: 19,
-        pane: "overlayPane",
-      },
-    ],
-  },
-  osm: {
-    layers: [
-      {
-        url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-        maxZoom: 19,
-      },
-    ],
-  },
-  satellite: {
-    layers: [
-      {
-        url: "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-        attribution: "Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, USDA, USGS",
-        maxZoom: 19,
-      },
-    ],
-  },
+  ofm_positron: "https://tiles.openfreemap.org/styles/positron",
+  ofm_liberty: "https://tiles.openfreemap.org/styles/liberty",
+  esri_topo: makeRasterStyle(
+    "https://services.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}",
+    "Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ, USGS, Intermap, iPC, NRCAN, METI, TomTom",
+    19
+  ),
+  osm: makeRasterStyle(
+    "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    19
+  ),
+  satellite: makeRasterStyle(
+    "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    "Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, USDA, USGS",
+    19
+  ),
 };
 
 const GEN_PALETTE = [
@@ -98,6 +100,16 @@ const RISK_STOPS = [
   [0.12, [249, 115, 22]],
   [0.25, [220, 38, 38]],
   [0.5, [127, 29, 29]],
+];
+
+const EMPTY_FC = { type: "FeatureCollection", features: [] };
+
+const TREE_HIT_LAYERS = [
+  "trees-active-added",
+  "trees-active-sources",
+  "trees-active-highlight",
+  "trees-base-susceptible",
+  "trees-base-nonhost",
 ];
 
 const state = {
@@ -125,7 +137,7 @@ const state = {
   playing: false,
   playTimer: null,
   recomputeTimer: null,
-  basemapKey: "esri_topo",
+  basemapKey: "ofm_positron",
   overlayKey: "none",
   overlayOpacity: 0.55,
   showRangeRings: true,
@@ -161,7 +173,7 @@ function setSidebarOpen(open) {
   if (open && isMobileViewport()) {
     setMobileSheet(null);
   }
-  setTimeout(() => map && map.invalidateSize(), 220);
+  setTimeout(() => map && map.resize(), 220);
 }
 
 function setMobileSheet(sheet) {
@@ -208,19 +220,23 @@ function flushRecompute(resetGenToEnd = true) {
 const decodedGridsCache = new Map();
 const rasterUrlCache = new Map();
 const presentNlcdCache = new Map();
-const hostLatLonCache = new Map(); // siteName -> { lats: Float64Array, lons: Float64Array }
+const hostLonLatCache = new Map(); // siteName -> { lons: Float64Array, lats: Float64Array }
+const baseGeoJsonCache = new Map(); // siteName -> GeoJSON FeatureCollection
 
-// Leaflet objects
+// MapLibre objects
 let map;
-let basemapLayer = null;
-let overlayLayer = null;
-let aoiRect = null;
-let rangeRingsGroup = null;
-let knownCaseGroup = null;
-let treeCanvasLayer = null;
+let styleReady = false;
+let knownCaseMarkers = [];
 let activePopup = null;
 
 const el = {};
+
+function closeActivePopup() {
+  if (activePopup) {
+    activePopup.remove();
+    activePopup = null;
+  }
+}
 
 function formatSpecies(key) {
   return String(key)
@@ -310,22 +326,41 @@ function getDecodedGrids(siteName) {
   return decodedGridsCache.get(siteName);
 }
 
-function getHostLatLons(siteName) {
-  if (!hostLatLonCache.has(siteName)) {
+function getHostLonLats(siteName) {
+  if (!hostLonLatCache.has(siteName)) {
     const site = state.siteData.sites[siteName];
     const xs = site.trees.x;
     const ys = site.trees.y;
     const n = xs.length;
-    const lats = new Float64Array(n);
     const lons = new Float64Array(n);
+    const lats = new Float64Array(n);
     for (let i = 0; i < n; i++) {
-      const [lat, lon] = localToLatLon(site.grid, xs[i], ys[i]);
-      lats[i] = lat;
+      const [lon, lat] = localToLonLat(site.grid, xs[i], ys[i]);
       lons[i] = lon;
+      lats[i] = lat;
     }
-    hostLatLonCache.set(siteName, { lats, lons });
+    hostLonLatCache.set(siteName, { lons, lats });
   }
-  return hostLatLonCache.get(siteName);
+  return hostLonLatCache.get(siteName);
+}
+
+function getBaseTreesGeoJson(siteName) {
+  if (!baseGeoJsonCache.has(siteName)) {
+    const site = state.siteData.sites[siteName];
+    const { lons, lats } = getHostLonLats(siteName);
+    const spArr = site.trees.species;
+    const n = lons.length;
+    const features = new Array(n);
+    for (let i = 0; i < n; i++) {
+      features[i] = {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [lons[i], lats[i]] },
+        properties: { idx: i, sp: spArr[i], isAdded: false },
+      };
+    }
+    baseGeoJsonCache.set(siteName, { type: "FeatureCollection", features });
+  }
+  return baseGeoJsonCache.get(siteName);
 }
 
 function getPresentNlcdCodes(siteName) {
@@ -362,254 +397,316 @@ async function ensureSiteLoaded(siteName) {
   }
 }
 
-/**
- * Custom high-DPI Canvas layer for rendering 1k-50k trees smoothly at 60 fps
- * with z-ordered visual hierarchy and fast click hit-testing.
- */
-function createTreeCanvasLayer() {
-  const TreeCanvasLayer = L.Layer.extend({
-    onAdd(targetMap) {
-      this._map = targetMap;
-      this._canvas = L.DomUtil.create("canvas", "leaflet-layer tree-canvas-layer");
-      this._canvas.style.pointerEvents = "none";
-      targetMap.getPanes().overlayPane.appendChild(this._canvas);
-      targetMap.on("moveend zoomend resize", this._redraw, this);
-      this._redraw();
+function buildAoiGeoJson(site) {
+  const [nw, ne, se, sw] = siteImageCornersLonLat(site.grid);
+  return {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: {
+          type: "LineString",
+          coordinates: [nw, ne, se, sw, nw],
+        },
+        properties: {},
+      },
+    ],
+  };
+}
+
+function buildRangeRingsGeoJson() {
+  if (!state.showRangeRings || !state.siteData?.sites?.[state.siteName]) {
+    return EMPTY_FC;
+  }
+  const site = currentSite();
+  const maxDist = state.params.max_dispersal_distance_m;
+  const ringCenters = [];
+
+  if (state.includeKnownCases) {
+    for (let k = 0; k < site.known_cases.id.length; k++) {
+      ringCenters.push([site.known_cases.x[k], site.known_cases.y[k]]);
+    }
+  }
+
+  const nExisting = site.trees.id.length;
+  for (let i = 0; i < nExisting; i++) {
+    if (state.initialInfectedIds.has(site.trees.id[i])) {
+      ringCenters.push([site.trees.x[i], site.trees.y[i]]);
+    }
+  }
+  for (const t of state.addedTrees) {
+    if (state.initialInfectedIds.has(t.id)) {
+      ringCenters.push([t.x, t.y]);
+    }
+  }
+
+  const features = ringCenters.slice(0, 12).map(([x, y]) => ({
+    type: "Feature",
+    geometry: {
+      type: "LineString",
+      coordinates: utmCircleRingLonLat(site.grid, x, y, maxDist, 64),
     },
+    properties: {},
+  }));
 
-    onRemove(targetMap) {
-      targetMap.off("moveend zoomend resize", this._redraw, this);
-      if (this._canvas && this._canvas.parentNode) {
-        this._canvas.parentNode.removeChild(this._canvas);
+  return { type: "FeatureCollection", features };
+}
+
+function buildActiveTreesGeoJson() {
+  if (!state.lastRisk || !state.lastSim || !state.siteData?.sites?.[state.siteName]) {
+    return EMPTY_FC;
+  }
+
+  const site = rawSite();
+  const { lons, lats } = getHostLonLats(state.siteName);
+  const nExisting = lons.length;
+  const risk = state.lastRisk;
+  const sim = state.lastSim;
+  const isRiskView = state.viewMode === "risk";
+  const curGen = state.currentGen;
+  const threshold = state.params.promotion_threshold;
+  const features = [];
+
+  for (let i = 0; i < nExisting; i++) {
+    if (sim.is_initial_case[i]) {
+      features.push({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [lons[i], lats[i]] },
+        properties: { idx: i, isAdded: false, kind: "source" },
+      });
+      continue;
+    }
+
+    if (isRiskView) {
+      const score = risk.risk_score[i];
+      if (score > 0) {
+        const over = score >= threshold;
+        features.push({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [lons[i], lats[i]] },
+          properties: {
+            idx: i,
+            isAdded: false,
+            kind: "highlight",
+            color: riskColor(score),
+            stroke: over ? "#0f172a" : "#7c2d12",
+            radius: over ? 5.0 : 3.8,
+            strokeWidth: over ? 1.1 : 0.6,
+          },
+        });
       }
-      this._canvas = null;
-      this._map = null;
-    },
-
-    redraw() {
-      this._redraw();
-    },
-
-    _redraw() {
-      if (!this._map || !this._canvas || !state.lastRisk || !state.lastSim || !state.siteData) {
-        return;
+    } else {
+      const step = sim.infected_at_step[i];
+      if (step !== null && step <= curGen) {
+        const isFront = step === curGen;
+        features.push({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [lons[i], lats[i]] },
+          properties: {
+            idx: i,
+            isAdded: false,
+            kind: "highlight",
+            color: generationColor(step),
+            stroke: "#0f172a",
+            radius: isFront ? 5.6 : 4.6,
+            strokeWidth: isFront ? 1.4 : 0.85,
+          },
+        });
       }
+    }
+  }
 
-      const size = this._map.getSize();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const topLeft = this._map.containerPointToLayerPoint([0, 0]);
-      L.DomUtil.setPosition(this._canvas, topLeft);
+  for (let a = 0; a < state.addedTrees.length; a++) {
+    const tree = state.addedTrees[a];
+    const idx = nExisting + a;
+    const [lon, lat] = localToLonLat(site.grid, tree.x, tree.y);
 
-      const targetW = Math.max(1, Math.round(size.x * dpr));
-      const targetH = Math.max(1, Math.round(size.y * dpr));
-      if (this._canvas.width !== targetW || this._canvas.height !== targetH) {
-        this._canvas.width = targetW;
-        this._canvas.height = targetH;
-      }
-      this._canvas.style.width = `${size.x}px`;
-      this._canvas.style.height = `${size.y}px`;
+    let fill = "#0f766e";
+    if (sim.is_initial_case[idx]) {
+      fill = "#9f1239";
+    } else if (isRiskView) {
+      fill = risk.risk_score[idx] > 0 ? riskColor(risk.risk_score[idx]) : "#64748b";
+    } else {
+      const step = sim.infected_at_step[idx];
+      fill = step !== null && step <= curGen ? generationColor(step) : "#64748b";
+    }
 
-      const ctx = this._canvas.getContext("2d");
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, size.x, size.y);
+    features.push({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [lon, lat] },
+      properties: {
+        idx,
+        isAdded: true,
+        kind: "added",
+        color: fill,
+      },
+    });
+  }
 
-      const site = rawSite();
-      const { lats, lons } = getHostLatLons(state.siteName);
-      const nExisting = lats.length;
-      const bounds = this._map.getBounds().pad(0.06);
-      const south = bounds.getSouth();
-      const north = bounds.getNorth();
-      const west = bounds.getWest();
-      const east = bounds.getEast();
+  return { type: "FeatureCollection", features };
+}
 
-      const zoom = this._map.getZoom();
-      const zoomScale = zoom <= 12 ? 0.65 : zoom === 13 ? 0.8 : zoom >= 16 ? 1.25 : 1.0;
+function getSusceptibleSpeciesIndices() {
+  const hostSusc = basePathogen().host_susceptibility ?? {};
+  const indices = [];
+  for (let i = 0; i < state.siteData.species.length; i++) {
+    const sp = state.siteData.species[i];
+    if ((hostSusc[sp] ?? 0) > 0) {
+      indices.push(i);
+    }
+  }
+  return indices;
+}
 
-      const risk = state.lastRisk;
-      const sim = state.lastSim;
-      const isRiskView = state.viewMode === "risk";
-      const curGen = state.currentGen;
-      const threshold = state.params.promotion_threshold;
+function ensureCustomLayers() {
+  if (!map || !styleReady) return;
 
-      // Bucket indices into 4 z-order passes so infected/high-risk trees draw on top
-      const passNonHost = [];
-      const passSusceptible = [];
-      const passHighlight = [];
-      const passSources = [];
+  if (!map.getSource("aoi-box")) {
+    map.addSource("aoi-box", { type: "geojson", data: EMPTY_FC });
+    map.addLayer({
+      id: "aoi-box-layer",
+      type: "line",
+      source: "aoi-box",
+      paint: {
+        "line-color": "#334155",
+        "line-width": 1.5,
+        "line-dasharray": [4, 3],
+      },
+    });
+  }
 
-      for (let i = 0; i < nExisting; i++) {
-        const lat = lats[i];
-        const lon = lons[i];
-        if (lat < south || lat > north || lon < west || lon > east) continue;
+  if (!map.getSource("range-rings")) {
+    map.addSource("range-rings", { type: "geojson", data: EMPTY_FC });
+    map.addLayer({
+      id: "range-rings-layer",
+      type: "line",
+      source: "range-rings",
+      paint: {
+        "line-color": "#0f766e",
+        "line-width": 1.3,
+        "line-opacity": 0.6,
+        "line-dasharray": [3, 3],
+      },
+    });
+  }
 
-        if (sim.is_initial_case[i]) {
-          passSources.push(i);
-        } else if (isRiskView) {
-          if (risk.risk_score[i] > 0) passHighlight.push(i);
-          else if (risk.susceptibility[i] > 0) passSusceptible.push(i);
-          else passNonHost.push(i);
-        } else {
-          const step = sim.infected_at_step[i];
-          if (step !== null && step <= curGen) passHighlight.push(i);
-          else if (risk.susceptibility[i] > 0) passSusceptible.push(i);
-          else passNonHost.push(i);
-        }
-      }
+  if (!map.getSource("trees-base")) {
+    map.addSource("trees-base", { type: "geojson", data: EMPTY_FC });
+    map.addLayer({
+      id: "trees-base-nonhost",
+      type: "circle",
+      source: "trees-base",
+      paint: {
+        "circle-color": "#94a3b8",
+        "circle-opacity": 0.24,
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 1.4, 13, 1.7, 15, 2.1, 17, 2.7],
+      },
+    });
+    map.addLayer({
+      id: "trees-base-susceptible",
+      type: "circle",
+      source: "trees-base",
+      paint: {
+        "circle-color": "#475569",
+        "circle-opacity": 0.44,
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 1.8, 13, 2.2, 15, 2.8, 17, 3.6],
+      },
+    });
+  }
 
-      const mapRef = this._map;
-      const TWO_PI = Math.PI * 2;
+  if (!map.getSource("trees-active")) {
+    map.addSource("trees-active", { type: "geojson", data: EMPTY_FC });
+    map.addLayer({
+      id: "trees-active-highlight",
+      type: "circle",
+      source: "trees-active",
+      filter: ["==", ["get", "kind"], "highlight"],
+      paint: {
+        "circle-color": ["get", "color"],
+        "circle-opacity": 0.92,
+        "circle-stroke-color": ["get", "stroke"],
+        "circle-stroke-width": ["get", "strokeWidth"],
+        "circle-radius": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          11,
+          ["*", ["get", "radius"], 0.65],
+          13,
+          ["*", ["get", "radius"], 0.82],
+          15,
+          ["get", "radius"],
+          17,
+          ["*", ["get", "radius"], 1.25],
+        ],
+      },
+    });
+    map.addLayer({
+      id: "trees-active-sources",
+      type: "circle",
+      source: "trees-active",
+      filter: ["==", ["get", "kind"], "source"],
+      paint: {
+        "circle-color": "#9f1239",
+        "circle-opacity": 0.96,
+        "circle-stroke-color": "#ffffff",
+        "circle-stroke-width": 2.0,
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 5.2, 13, 5.6, 15, 6.2, 17, 7.6],
+      },
+    });
+    map.addLayer({
+      id: "trees-active-added",
+      type: "circle",
+      source: "trees-active",
+      filter: ["==", ["get", "kind"], "added"],
+      paint: {
+        "circle-color": ["get", "color"],
+        "circle-opacity": 0.95,
+        "circle-stroke-color": "#06b6d4",
+        "circle-stroke-width": 2.4,
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 5.2, 13, 5.6, 15, 6.2, 17, 7.5],
+      },
+    });
+  }
+}
 
-      // Pass 1: Non-hosts (fast minimal dots)
-      if (passNonHost.length > 0) {
-        const r = Math.max(1.4, 2.0 * zoomScale);
-        ctx.fillStyle = "rgba(148, 163, 184, 0.24)";
-        ctx.beginPath();
-        for (let k = 0; k < passNonHost.length; k++) {
-          const i = passNonHost[k];
-          const pt = mapRef.latLngToContainerPoint([lats[i], lons[i]]);
-          ctx.moveTo(pt.x + r, pt.y);
-          ctx.arc(pt.x, pt.y, r, 0, TWO_PI);
-        }
-        ctx.fill();
-      }
+function updateBaseTreeFiltersAndStyle() {
+  if (!map || !styleReady || !map.getLayer("trees-base-susceptible") || !state.siteData) return;
+  const suscIndices = getSusceptibleSpeciesIndices();
+  const isSuscExpr = ["in", ["get", "sp"], ["literal", suscIndices]];
+  map.setFilter("trees-base-susceptible", isSuscExpr);
+  map.setFilter("trees-base-nonhost", ["!", isSuscExpr]);
+  map.setPaintProperty(
+    "trees-base-susceptible",
+    "circle-color",
+    state.viewMode === "risk" ? "#64748b" : "#475569"
+  );
+  map.setPaintProperty(
+    "trees-base-susceptible",
+    "circle-opacity",
+    state.viewMode === "risk" ? 0.42 : 0.44
+  );
+}
 
-      // Pass 2: Zero-risk / still-susceptible hosts
-      if (passSusceptible.length > 0) {
-        const r = Math.max(1.8, 2.7 * zoomScale);
-        ctx.fillStyle = isRiskView ? "rgba(100, 116, 139, 0.42)" : "rgba(71, 85, 105, 0.44)";
-        ctx.beginPath();
-        for (let k = 0; k < passSusceptible.length; k++) {
-          const i = passSusceptible[k];
-          const pt = mapRef.latLngToContainerPoint([lats[i], lons[i]]);
-          ctx.moveTo(pt.x + r, pt.y);
-          ctx.arc(pt.x, pt.y, r, 0, TWO_PI);
-        }
-        ctx.fill();
-      }
+function updateActiveTreesSource() {
+  if (!map || !styleReady) return;
+  const src = map.getSource("trees-active");
+  if (src) {
+    src.setData(buildActiveTreesGeoJson());
+  }
+}
 
-      // Pass 3: Positive-risk or infected host trees
-      for (let k = 0; k < passHighlight.length; k++) {
-        const i = passHighlight[k];
-        const pt = mapRef.latLngToContainerPoint([lats[i], lons[i]]);
-        let r, fill, stroke, lw;
-        if (isRiskView) {
-          const score = risk.risk_score[i];
-          const over = score >= threshold;
-          r = (over ? 5.0 : 3.8) * zoomScale;
-          fill = riskColor(score);
-          stroke = over ? "#0f172a" : "#7c2d12";
-          lw = over ? 1.1 : 0.6;
-        } else {
-          const step = sim.infected_at_step[i];
-          const isFront = step === curGen;
-          r = (isFront ? 5.6 : 4.6) * zoomScale;
-          fill = generationColor(step);
-          stroke = "#0f172a";
-          lw = isFront ? 1.4 : 0.85;
-        }
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, r, 0, TWO_PI);
-        ctx.fillStyle = fill;
-        ctx.fill();
-        ctx.strokeStyle = stroke;
-        ctx.lineWidth = lw;
-        ctx.stroke();
-      }
+function syncAllMapLayers() {
+  if (!map || !styleReady || !state.siteData?.sites?.[state.siteName]) return;
+  ensureCustomLayers();
 
-      // Pass 4: Clicked initial-infected host sources
-      for (let k = 0; k < passSources.length; k++) {
-        const i = passSources[k];
-        const pt = mapRef.latLngToContainerPoint([lats[i], lons[i]]);
-        const r = 6.2 * Math.max(0.85, zoomScale);
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, r, 0, TWO_PI);
-        ctx.fillStyle = "#9f1239";
-        ctx.fill();
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 2.0;
-        ctx.stroke();
-      }
-
-      // Pass 5: Session-only user-added trees (always drawn on top with cyan ring)
-      for (let a = 0; a < state.addedTrees.length; a++) {
-        const tree = state.addedTrees[a];
-        const idx = nExisting + a;
-        const [lat, lon] = localToLatLon(site.grid, tree.x, tree.y);
-        if (lat < south || lat > north || lon < west || lon > east) continue;
-        const pt = mapRef.latLngToContainerPoint([lat, lon]);
-
-        let fill = "#0f766e";
-        if (sim.is_initial_case[idx]) {
-          fill = "#9f1239";
-        } else if (isRiskView) {
-          fill = risk.risk_score[idx] > 0 ? riskColor(risk.risk_score[idx]) : "#64748b";
-        } else {
-          const step = sim.infected_at_step[idx];
-          fill = step !== null && step <= curGen ? generationColor(step) : "#64748b";
-        }
-
-        const r = 6.0 * Math.max(0.9, zoomScale);
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, r, 0, TWO_PI);
-        ctx.fillStyle = fill;
-        ctx.fill();
-        ctx.strokeStyle = "#06b6d4";
-        ctx.lineWidth = 2.4;
-        ctx.stroke();
-      }
-    },
-
-    findTreeAtPoint(containerPt, maxDistPx = isCoarsePointer() ? 24 : 11) {
-      if (!this._map || !state.siteData) return null;
-      const site = rawSite();
-      const { lats, lons } = getHostLatLons(state.siteName);
-      const nExisting = lats.length;
-      const maxD2 = maxDistPx * maxDistPx;
-
-      let best = null;
-      let bestD2 = maxD2;
-
-      // Check session-only user-added trees first
-      for (let a = 0; a < state.addedTrees.length; a++) {
-        const tree = state.addedTrees[a];
-        const [lat, lon] = localToLatLon(site.grid, tree.x, tree.y);
-        const pt = this._map.latLngToContainerPoint([lat, lon]);
-        const dx = pt.x - containerPt.x;
-        const dy = pt.y - containerPt.y;
-        const d2 = dx * dx + dy * dy;
-        if (d2 <= bestD2) {
-          bestD2 = d2;
-          best = { idx: nExisting + a, isAdded: true, lat, lon };
-        }
-      }
-      if (best) return best;
-
-      // Convert pixel search box to lat/lon bbox to skip >99% of 45k trees in O(1) math
-      const sw = this._map.containerPointToLatLng([containerPt.x - maxDistPx, containerPt.y + maxDistPx]);
-      const ne = this._map.containerPointToLatLng([containerPt.x + maxDistPx, containerPt.y - maxDistPx]);
-      const minLat = sw.lat;
-      const maxLat = ne.lat;
-      const minLon = sw.lng;
-      const maxLon = ne.lng;
-
-      for (let i = 0; i < nExisting; i++) {
-        const lat = lats[i];
-        const lon = lons[i];
-        if (lat < minLat || lat > maxLat || lon < minLon || lon > maxLon) continue;
-        const pt = this._map.latLngToContainerPoint([lat, lon]);
-        const dx = pt.x - containerPt.x;
-        const dy = pt.y - containerPt.y;
-        const d2 = dx * dx + dy * dy;
-        if (d2 <= bestD2) {
-          bestD2 = d2;
-          best = { idx: i, isAdded: false, lat, lon };
-        }
-      }
-      return best;
-    },
-  });
-
-  return new TreeCanvasLayer();
+  const site = rawSite();
+  map.getSource("aoi-box").setData(buildAoiGeoJson(site));
+  map.getSource("trees-base").setData(getBaseTreesGeoJson(state.siteName));
+  updateBaseTreeFiltersAndStyle();
+  updateActiveTreesSource();
+  renderRangeRings();
+  updateRasterOverlay();
 }
 
 function showHint(message, timeoutMs = 0) {
@@ -729,7 +826,6 @@ function syncParamControlsFromState() {
     }
     const pts = [];
     for (let s = 0; s < 36; s++) {
-      // Draw downwind lobe: wind blowing FROM s*10 blows TOWARD (s*10 + 180)
       const downwindRad = (((s * 10 + 180) % 360) * Math.PI) / 180;
       const r = maxF > 0 ? 3 + (freqs[s] / maxF) * 12.5 : 3;
       const x = 20 + r * Math.sin(downwindRad);
@@ -757,33 +853,38 @@ function syncParamControlsFromState() {
   }
 }
 
+function getBasemapStyle(key) {
+  return BASEMAPS[key] ?? BASEMAPS.ofm_positron;
+}
+
 function setBasemap(key) {
   state.basemapKey = key;
-  if (basemapLayer) {
-    map.removeLayer(basemapLayer);
+  if (!map) return;
+  styleReady = false;
+  map.setStyle(getBasemapStyle(key));
+}
+
+function removeRasterOverlay() {
+  if (!map || !styleReady) return;
+  if (map.getLayer("site-raster-layer")) {
+    map.removeLayer("site-raster-layer");
   }
-  const cfg = BASEMAPS[key] ?? BASEMAPS.esri_topo;
-  basemapLayer = L.layerGroup(
-    cfg.layers.map((layerCfg) =>
-      L.tileLayer(layerCfg.url, {
-        attribution: layerCfg.attribution ?? "",
-        maxZoom: layerCfg.maxZoom ?? 19,
-        ...(layerCfg.maxNativeZoom ? { maxNativeZoom: layerCfg.maxNativeZoom } : {}),
-        ...(layerCfg.pane ? { pane: layerCfg.pane } : {}),
-      })
-    )
-  ).addTo(map);
+  if (map.getSource("site-raster")) {
+    map.removeSource("site-raster");
+  }
 }
 
 function updateRasterOverlay() {
-  if (overlayLayer) {
-    map.removeLayer(overlayLayer);
-    overlayLayer = null;
-  }
-
   const key = state.overlayKey;
   el.overlayOpacityField.classList.toggle("hidden", key === "none");
   el.valOpacity.textContent = `${Math.round(state.overlayOpacity * 100)}%`;
+
+  if (!map || !styleReady || !state.siteData?.sites?.[state.siteName]) {
+    if (state.siteData) renderLegend();
+    return;
+  }
+
+  removeRasterOverlay();
 
   if (key === "none") {
     renderLegend();
@@ -806,74 +907,81 @@ function updateRasterOverlay() {
     rasterUrlCache.set(cacheKey, dataUrl);
   }
 
-  const bounds = siteBoundsLatLon(site.grid);
-  overlayLayer = L.imageOverlay(dataUrl, bounds, {
-    opacity: state.overlayOpacity,
-    interactive: false,
-    className: "site-raster-overlay",
-  }).addTo(map);
+  const coordinates = siteImageCornersLonLat(site.grid);
+  map.addSource("site-raster", {
+    type: "image",
+    url: dataUrl,
+    coordinates,
+  });
 
-  // Keep tree canvas above the raster overlay
-  if (treeCanvasLayer && treeCanvasLayer._canvas) {
-    treeCanvasLayer._canvas.parentNode.appendChild(treeCanvasLayer._canvas);
-  }
+  const beforeId = map.getLayer("aoi-box-layer") ? "aoi-box-layer" : undefined;
+  map.addLayer(
+    {
+      id: "site-raster-layer",
+      type: "raster",
+      source: "site-raster",
+      paint: {
+        "raster-opacity": state.overlayOpacity,
+        "raster-resampling": "nearest",
+        "raster-fade-duration": 0,
+      },
+    },
+    beforeId
+  );
 
   renderLegend();
 }
 
 function rebuildSiteLayers() {
   stopPlayback();
-  map.closePopup();
-
-  knownCaseGroup.clearLayers();
-  rangeRingsGroup.clearLayers();
-
-  if (aoiRect) {
-    map.removeLayer(aoiRect);
-  }
+  closeActivePopup();
 
   const site = currentSite();
-  const bounds = siteBoundsLatLon(site.grid);
-
-  aoiRect = L.rectangle(bounds, {
-    color: "#334155",
-    weight: 1.5,
-    dashArray: "6 5",
-    fill: false,
-    interactive: false,
-  }).addTo(map);
-
-  map.fitBounds(bounds, { padding: [20, 20] });
+  const bounds = siteBoundsLonLat(site.grid);
+  const fitPad = isMobileViewport()
+    ? { top: 24, right: 20, bottom: 130, left: 20 }
+    : { top: 28, right: 24, bottom: 28, left: 24 };
+  map.fitBounds(bounds, { padding: fitPad, duration: 350 });
 
   const wKm = ((site.grid.n_cols * site.grid.resolution_m) / 1000).toFixed(1).replace(/\.0$/, "");
   const hKm = ((site.grid.n_rows * site.grid.resolution_m) / 1000).toFixed(1).replace(/\.0$/, "");
   el.siteMetaBadge.textContent =
     `${site.trees.id.length.toLocaleString()} host trees · ${wKm}×${hKm} km · ${site.grid.resolution_m} m grid`;
 
-  // Precompute lat/lons once for this site
-  getHostLatLons(state.siteName);
+  // Precompute lon/lats and base GeoJSON once per site
+  getBaseTreesGeoJson(state.siteName);
+
+  if (styleReady) {
+    ensureCustomLayers();
+    map.getSource("aoi-box").setData(buildAoiGeoJson(rawSite()));
+    map.getSource("trees-base").setData(getBaseTreesGeoJson(state.siteName));
+  }
 
   renderKnownCaseMarkers();
   renderAddedTreeSidebarList();
-  updateRasterOverlay();
   recomputeAndRender(true);
+  updateRasterOverlay();
 }
 
 function renderKnownCaseMarkers() {
-  knownCaseGroup.clearLayers();
+  for (const m of knownCaseMarkers) {
+    m.remove();
+  }
+  knownCaseMarkers = [];
+
   const site = currentSite();
   const kc = site.known_cases;
   for (let k = 0; k < kc.id.length; k++) {
-    const [lat, lon] = localToLatLon(site.grid, kc.x[k], kc.y[k]);
-    const icon = L.divIcon({
-      className: "known-case-icon",
-      html: `<div class="known-case-diamond ${state.includeKnownCases ? "" : "inactive"}"></div>`,
-      iconSize: [16, 16],
-      iconAnchor: [8, 8],
-    });
-    const marker = L.marker([lat, lon], { icon, zIndexOffset: 500 });
-    marker.bindPopup(
-      `<div class="tree-popup">
+    const [lon, lat] = localToLonLat(site.grid, kc.x[k], kc.y[k]);
+    const wrapper = document.createElement("div");
+    wrapper.className = "known-case-icon";
+    wrapper.style.width = "16px";
+    wrapper.style.height = "16px";
+    wrapper.style.cursor = "pointer";
+    wrapper.innerHTML = `<div class="known-case-diamond ${state.includeKnownCases ? "" : "inactive"}"></div>`;
+
+    const popupHtml = `
+      <div class="tree-popup">
         <div class="tree-popup-header">
           <span class="tree-popup-id">${kc.id[k]}</span>
           <span class="pill ${state.includeKnownCases ? "pill-accent" : ""}">
@@ -884,9 +992,25 @@ function renderKnownCaseMarkers() {
           <dt>Local X / Y</dt><dd>${kc.x[k].toFixed(1)} m, ${kc.y[k].toFixed(1)} m</dd>
           <dt>Role</dt><dd>Initial source point</dd>
         </dl>
-      </div>`
-    );
-    marker.addTo(knownCaseGroup);
+      </div>
+    `;
+
+    wrapper.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      closeActivePopup();
+      if (isMobileViewport()) {
+        setMobileSheet(null);
+      }
+      activePopup = new maplibregl.Popup({ maxWidth: "260px", offset: 10 })
+        .setLngLat([lon, lat])
+        .setHTML(popupHtml)
+        .addTo(map);
+    });
+
+    const marker = new maplibregl.Marker({ element: wrapper, anchor: "center" })
+      .setLngLat([lon, lat])
+      .addTo(map);
+    knownCaseMarkers.push(marker);
   }
 }
 
@@ -912,42 +1036,10 @@ function renderAddedTreeSidebarList() {
 }
 
 function renderRangeRings() {
-  rangeRingsGroup.clearLayers();
-  if (!state.showRangeRings) return;
-
-  const site = currentSite();
-  const maxDist = state.params.max_dispersal_distance_m;
-  const ringCenters = [];
-
-  if (state.includeKnownCases) {
-    for (let k = 0; k < site.known_cases.id.length; k++) {
-      ringCenters.push([site.known_cases.x[k], site.known_cases.y[k]]);
-    }
-  }
-
-  const nExisting = site.trees.id.length;
-  for (let i = 0; i < nExisting; i++) {
-    if (state.initialInfectedIds.has(site.trees.id[i])) {
-      ringCenters.push([site.trees.x[i], site.trees.y[i]]);
-    }
-  }
-  for (const t of state.addedTrees) {
-    if (state.initialInfectedIds.has(t.id)) {
-      ringCenters.push([t.x, t.y]);
-    }
-  }
-
-  for (const [x, y] of ringCenters.slice(0, 12)) {
-    const [lat, lon] = localToLatLon(site.grid, x, y);
-    L.circle([lat, lon], {
-      radius: maxDist,
-      color: "#0f766e",
-      weight: 1.2,
-      opacity: 0.55,
-      dashArray: "4 4",
-      fill: false,
-      interactive: false,
-    }).addTo(rangeRingsGroup);
+  if (!map || !styleReady) return;
+  const src = map.getSource("range-rings");
+  if (src) {
+    src.setData(buildRangeRingsGeoJson());
   }
 }
 
@@ -986,7 +1078,8 @@ function recomputeAndRender(resetGenToEnd = false) {
 
   updateSourceCountPill();
   updateScrubberText();
-  treeCanvasLayer.redraw();
+  updateBaseTreeFiltersAndStyle();
+  updateActiveTreesSource();
   renderRangeRings();
   renderSummaryAndCurve();
   renderLegend();
@@ -1096,12 +1189,13 @@ function toggleTreeInfection(treeId) {
 function deleteAddedTree(treeId) {
   state.addedTrees = state.addedTrees.filter((t) => t.id !== treeId);
   state.initialInfectedIds.delete(treeId);
-  map.closePopup();
+  closeActivePopup();
   renderAddedTreeSidebarList();
   recomputeAndRender(true);
 }
 
-function openTreePopup(idx, isAdded, lat, lon) {
+function openTreePopup(idx, isAdded, lon, lat) {
+  closeActivePopup();
   const info = getTreeInfo(idx, isAdded);
   const risk = state.lastRisk;
   const sim = state.lastSim;
@@ -1151,7 +1245,7 @@ function openTreePopup(idx, isAdded, lat, lon) {
 
   container.querySelector('[data-action="toggle-infect"]').addEventListener("click", () => {
     toggleTreeInfection(info.id);
-    map.closePopup();
+    closeActivePopup();
   });
   const delBtn = container.querySelector('[data-action="delete-added"]');
   if (delBtn) {
@@ -1162,20 +1256,62 @@ function openTreePopup(idx, isAdded, lat, lon) {
     setMobileSheet(null);
   }
   const maxWidth = Math.min(270, Math.max(200, window.innerWidth - 48));
-  activePopup = L.popup({
-    maxWidth,
-    autoPanPaddingTopLeft: [16, 56],
-    autoPanPaddingBottomRight: [16, isMobileViewport() ? 140 : 24],
-  })
-    .setLatLng([lat, lon])
-    .setContent(container)
-    .openOn(map);
+  activePopup = new maplibregl.Popup({ maxWidth: `${maxWidth}px`, offset: 10 })
+    .setLngLat([lon, lat])
+    .setDOMContent(container)
+    .addTo(map);
+}
+
+function findHitTreeAtPoint(point) {
+  if (!map || !styleReady) return null;
+  const presentLayers = TREE_HIT_LAYERS.filter((id) => map.getLayer(id));
+  if (presentLayers.length === 0) return null;
+
+  const pad = isCoarsePointer() ? 22 : 10;
+  const bbox = [
+    [point.x - pad, point.y - pad],
+    [point.x + pad, point.y + pad],
+  ];
+  const features = map.queryRenderedFeatures(bbox, { layers: presentLayers });
+  if (!features || features.length === 0) return null;
+
+  // Prefer higher-priority layers (added > sources > highlight > susceptible > nonhost),
+  // breaking ties by screen-space distance to click point.
+  const layerRank = new Map(TREE_HIT_LAYERS.map((id, rank) => [id, rank]));
+  let bestFeature = null;
+  let bestRank = Infinity;
+  let bestDist2 = Infinity;
+
+  for (let i = 0; i < features.length; i++) {
+    const f = features[i];
+    const rank = layerRank.get(f.layer.id) ?? 99;
+    const coords = f.geometry.coordinates;
+    const screenPt = map.project(coords);
+    const dx = screenPt.x - point.x;
+    const dy = screenPt.y - point.y;
+    const d2 = dx * dx + dy * dy;
+
+    if (rank < bestRank || (rank === bestRank && d2 < bestDist2)) {
+      bestRank = rank;
+      bestDist2 = d2;
+      bestFeature = f;
+    }
+  }
+
+  if (!bestFeature) return null;
+  const [lon, lat] = bestFeature.geometry.coordinates;
+  return {
+    idx: Number(bestFeature.properties.idx),
+    isAdded: Boolean(bestFeature.properties.isAdded),
+    lon,
+    lat,
+  };
 }
 
 function handleMapClick(ev) {
   if (state.clickMode === "add") {
     const site = rawSite();
-    const [x, y] = latLonToLocal(site.grid, ev.latlng.lat, ev.latlng.lng);
+    const [x, y] = latLonToLocal(site.grid, ev.lngLat.lat, ev.lngLat.lng);
     const widthM = site.grid.n_cols * site.grid.resolution_m;
     const heightM = site.grid.n_rows * site.grid.resolution_m;
 
@@ -1206,14 +1342,14 @@ function handleMapClick(ev) {
     return;
   }
 
-  const hit = treeCanvasLayer.findTreeAtPoint(ev.containerPoint);
+  const hit = findHitTreeAtPoint(ev.point);
   if (!hit) return;
 
   if (state.clickMode === "infect") {
     const info = getTreeInfo(hit.idx, hit.isAdded);
     toggleTreeInfection(info.id);
   } else {
-    openTreePopup(hit.idx, hit.isAdded, hit.lat, hit.lon);
+    openTreePopup(hit.idx, hit.isAdded, hit.lon, hit.lat);
   }
 }
 
@@ -1368,7 +1504,8 @@ function setViewMode(mode) {
     const maxGen = state.lastSim ? state.lastSim.summary.generations_with_spread : 0;
     el.mobileScrubberRow.classList.toggle("hidden", mode !== "spread" || maxGen === 0);
   }
-  treeCanvasLayer.redraw();
+  updateBaseTreeFiltersAndStyle();
+  updateActiveTreesSource();
   renderSummaryAndCurve();
   renderLegend();
   syncMobileDockHeight();
@@ -1386,8 +1523,11 @@ function setClickMode(mode, { closeSidebarOnMobile = false } = {}) {
 
   el.mapStage.classList.toggle("map-mode-add", mode === "add");
   el.mapStage.classList.toggle("map-mode-infect", mode === "infect");
+  if (map) {
+    map.getCanvas().style.cursor = "";
+  }
   if (mode !== "inspect") {
-    map.closePopup();
+    closeActivePopup();
     if (isMobileViewport()) {
       setMobileSheet(null);
     }
@@ -1515,7 +1655,7 @@ function setGenerationStep(step) {
   el.sliderGen.value = String(step);
   if (el.sliderMobileGen) el.sliderMobileGen.value = String(step);
   updateScrubberText();
-  treeCanvasLayer.redraw();
+  updateActiveTreesSource();
   renderSummaryAndCurve();
 }
 
@@ -1554,6 +1694,7 @@ function wireEvents() {
       el.sidebarBackdrop.classList.toggle("hidden", el.sidebar.classList.contains("collapsed"));
     }
     syncMobileDockHeight();
+    if (map) map.resize();
   });
 
   el.selectSite.addEventListener("change", async () => {
@@ -1708,8 +1849,8 @@ function wireEvents() {
   el.sliderOpacity.addEventListener("input", () => {
     state.overlayOpacity = parseFloat(el.sliderOpacity.value);
     el.valOpacity.textContent = `${Math.round(state.overlayOpacity * 100)}%`;
-    if (overlayLayer) {
-      overlayLayer.setOpacity(state.overlayOpacity);
+    if (map && styleReady && map.getLayer("site-raster-layer")) {
+      map.setPaintProperty("site-raster-layer", "raster-opacity", state.overlayOpacity);
     }
   });
   el.chkRangeRings.addEventListener("change", () => {
@@ -1726,18 +1867,31 @@ async function init() {
     el.btnToggleSidebar.setAttribute("aria-expanded", "false");
   }
 
-  map = L.map("map", {
-    preferCanvas: true,
-    zoomControl: true,
+  map = new maplibregl.Map({
+    container: "map",
+    style: getBasemapStyle(state.basemapKey),
+    center: [-123.09, 44.05],
+    zoom: 12,
+    attributionControl: { compact: true },
   });
-  L.control.scale({ imperial: true, metric: true, position: "topright" }).addTo(map);
 
-  rangeRingsGroup = L.layerGroup().addTo(map);
-  treeCanvasLayer = createTreeCanvasLayer().addTo(map);
-  knownCaseGroup = L.layerGroup().addTo(map);
+  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
+  map.addControl(new maplibregl.ScaleControl({ unit: "imperial" }), "top-right");
 
-  setBasemap(state.basemapKey);
+  map.on("style.load", () => {
+    styleReady = true;
+    syncAllMapLayers();
+  });
+
   map.on("click", handleMapClick);
+
+  map.on("mousemove", (ev) => {
+    if (state.clickMode !== "inspect" || !styleReady) return;
+    const presentLayers = TREE_HIT_LAYERS.filter((id) => map.getLayer(id));
+    if (presentLayers.length === 0) return;
+    const hits = map.queryRenderedFeatures(ev.point, { layers: presentLayers });
+    map.getCanvas().style.cursor = hits.length > 0 ? "pointer" : "";
+  });
 
   const preferredInitialSite = "site_eugene";
 
@@ -1759,7 +1913,6 @@ async function init() {
       }
       state.siteData.sites[state.siteName] = await initialResp.json();
     } else {
-      // Fallback for legacy static builds without split meta.json / sites/*.json
       const [siteResp, eugeneResp] = await Promise.all([
         fetch("./site_data.json"),
         fetch("./site_eugene.json"),
@@ -1799,7 +1952,6 @@ async function init() {
 
   state.pathogenKey = rawSite().default_pathogen ?? state.pathogenKey;
 
-  // Populate pathogen selector
   for (const [key, cfg] of Object.entries(state.siteData.pathogens)) {
     const opt = document.createElement("option");
     opt.value = key;
@@ -1808,7 +1960,6 @@ async function init() {
   }
   el.selectPathogen.value = state.pathogenKey;
 
-  // Populate species selector for user-added trees
   for (const sp of state.siteData.species) {
     const opt = document.createElement("option");
     opt.value = sp;

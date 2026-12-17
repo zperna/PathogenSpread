@@ -434,12 +434,38 @@ input[type="range"] {
   height: 100%;
 }
 
-.map-mode-add #map {
+.map-mode-add #map,
+.map-mode-add #map .maplibregl-canvas {
   cursor: crosshair !important;
 }
 
-.map-mode-infect #map {
+.map-mode-infect #map,
+.map-mode-infect #map .maplibregl-canvas {
   cursor: pointer !important;
+}
+
+/* MapLibre popup styling */
+.maplibregl-popup {
+  z-index: 560;
+}
+
+.maplibregl-popup-content {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
+  border: 1px solid var(--border);
+  font-family: inherit;
+}
+
+.maplibregl-popup-close-button {
+  font-size: 16px;
+  padding: 2px 6px;
+  color: var(--text-muted);
+}
+
+.maplibregl-popup-close-button:hover {
+  background: transparent;
+  color: var(--text-primary);
 }
 
 /* Floating cards */
@@ -651,7 +677,7 @@ input[type="range"] {
   box-shadow: none;
 }
 
-/* Leaflet popup styling */
+/* Map popup styling */
 .tree-popup {
   min-width: 215px;
   font-size: 12px;
@@ -985,7 +1011,8 @@ input[type="range"] {
     color: var(--accent);
   }
 
-  .leaflet-bottom {
+  .maplibregl-ctrl-bottom-left,
+  .maplibregl-ctrl-bottom-right {
     bottom: calc(var(--mobile-dock-h, 108px) + env(safe-area-inset-bottom, 0px) + 4px);
   }
 

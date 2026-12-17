@@ -16,7 +16,15 @@ import {
   scoreNlcdGrid,
   simulateSpread,
 } from "./engine.js";
-import { latLonToLocal, localToLatLon, siteBoundsLatLon } from "./crs.js";
+import {
+  latLonToLocal,
+  localToLatLon,
+  localToLonLat,
+  siteBoundsLatLon,
+  siteBoundsLonLat,
+  siteImageCornersLonLat,
+  utmCircleRingLonLat,
+} from "./crs.js";
 import { getRasterLegend, renderGridToDataUrl } from "./raster.js";
 
 const RISK_TOL = 1e-6;
@@ -350,6 +358,23 @@ for (const siteName of ALL_SITES) {
 
     const [[swLat, swLon], [neLat, neLon]] = siteBoundsLatLon(grid);
     assert(neLat > swLat && neLon > swLon, `${siteName} bounds must be SW < NE`);
+
+    const [[swLon2, swLat2], [neLon2, neLat2]] = siteBoundsLonLat(grid);
+    assertClose(swLon2, swLon, 1e-12, `${siteName} siteBoundsLonLat swLon`);
+    assertClose(swLat2, swLat, 1e-12, `${siteName} siteBoundsLonLat swLat`);
+    assertClose(neLon2, neLon, 1e-12, `${siteName} siteBoundsLonLat neLon`);
+    assertClose(neLat2, neLat, 1e-12, `${siteName} siteBoundsLonLat neLat`);
+
+    const [nw, ne, se, sw] = siteImageCornersLonLat(grid);
+    assert(nw[1] > sw[1] && ne[1] > se[1], `${siteName} image north > south`);
+    assert(ne[0] > nw[0] && se[0] > sw[0], `${siteName} image east > west`);
+
+    const ring = utmCircleRingLonLat(grid, halfW, halfH, 150, 32);
+    assert(ring.length === 33, `${siteName} circle ring should close with segments+1 points`);
+    assert(ring[0][0] === ring[32][0] && ring[0][1] === ring[32][1], `${siteName} circle ring closed`);
+    const [eastLon, eastLat] = localToLonLat(grid, halfW + 150, halfH);
+    assertClose(ring[0][0], eastLon, 1e-12, `${siteName} circle east point lon`);
+    assertClose(ring[0][1], eastLat, 1e-12, `${siteName} circle east point lat`);
   });
 }
 
